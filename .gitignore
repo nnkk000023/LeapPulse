@@ -1,0 +1,51 @@
+.env
+*.db
+*.db-wal
+*.db-shm
+mate-web.log
+__pycache__/
+*.pyc
+.DS_Store
+data/
+# local Python virtualenv (used to run the test suite on the host) — never distribute
+venv/
+.venv/
+# local Claude Code state (scheduled-task locks, session config) — never distribute
+.claude/
+# scratch drafts (issue replies etc.) — not for distribution
+.drafts/
+# local pyright config — it resolves imports through venv/, which is itself untracked,
+# so it only means anything on this host
+pyrightconfig.json
+# certs/ are bundled in the image — tracked by git intentionally
+
+# A developer's local certificate copy. The build ships its own pair in
+# poller/mate_api_runtime/application_certificate/ (hash-pinned); this one never goes in git.
+certs/app.crt
+certs/app.key
+!certs/.gitkeep
+
+# Personal one-off migration scripts + on-car reverse-engineering dev tools (not for distribution)
+scripts/import_from_ha.py
+scripts/import_ha_history.py
+scripts/dump_raw_pids.py
+scripts/send_climate.py
+scripts/analyze_v2l.py
+scripts/_replay_v2l_test.py
+
+# Encryption key for stored credentials — MUST NEVER be committed
+secret.key
+
+# Dev-only compose override (bind-mounts source) — not for distribution
+docker-compose.override.yml
+
+# local trips-redesign backups (not for VCS)
+web/templates/_backup_trips_*/
+
+# demo containers for UI approval — never committed (see feedback-demo-docker-not-agent-browser)
+.mergedemo/
+
+# pytest & asset build caches
+.pytest_cache/
+.cache/
+*.log

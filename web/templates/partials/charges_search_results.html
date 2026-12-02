@@ -1,0 +1,52 @@
+{# GET /api/charges/search response — replaces #charges-calendar-month-wrap with a flat,
+   most-recent-first list of matches. Cleared filters fall back to the calendar server-side
+   (see charges_search in main.py), so this template only ever renders actual search state.
+   A visible header + "clear" button make it unmistakable that this IS a different mode
+   from the calendar — swapping the list in silently (same card, no reset control) made it
+   easy to miss that a filter had actually applied at all (#175). #}
+<div class="mb-3 flex items-center justify-between flex-wrap gap-2">
+  <div class="flex items-center gap-2 flex-wrap">
+    <span class="text-white font-semibold">🔍 {{ charges|length }} {{ t('charges_search_results') }}</span>
+    {% if charges %}{% include "partials/_charges_expand_toggle.html" %}{% endif %}
+  </div>
+  <button type="button"
+          onclick="document.getElementById('charges-search-form').reset(); document.getElementById('charges-adv-filters').classList.add('hidden');"
+          hx-get="api/charges/calendar?year={{ year }}&month={{ month }}{% if station %}&station={{ station }}{% endif %}"
+          hx-target="#charges-calendar-month-wrap" hx-swap="innerHTML"
+          class="text-xs text-brand hover:underline whitespace-nowrap">
+    ✕ {{ t('charges_search_clear') }}
+  </button>
+</div>
+{# The period's own total (disc #263, @joeyoong). The calendar's month strip has always totalled
+   its sessions; the search listed cards and totalled nothing — so any period that is not a calendar
+   month (his electricity is billed 22nd→21st, and the date filters above can already select it) had
+   to be added up by hand. Same figures, same words, same source as the month strip. #}
+{% if charges and search_total and search_total.count %}
+<div class="flex items-center justify-center gap-4 text-sm mb-4 flex-wrap">
+  <span class="text-slate-400">{{ search_total.count }} {{ t('session_inline_one') if search_total.count == 1 else t('session_inline_many') }}</span>
+  <span class="text-yellow-400 font-semibold" title="{{ t('cal_kwh_delivered_help') }}">{{ search_total.kwh | nice }} kWh {{ t('cal_kwh_delivered') }}</span>
+  {% if search_total.battery_kwh and search_total.battery_kwh != search_total.kwh %}
+  <span class="text-slate-300" title="{{ t('energy_in_battery_help') }}">{{ search_total.battery_kwh | nice }} {{ t('cal_kwh_in_battery') }}</span>
+  {% endif %}
+  {% if search_total.has_cost %}<span class="text-green-400 font-semibold">{{ search_total.cost | money }}</span>{% endif %}
+</div>
+{% endif %}
+{# A search result doesn't sit inside #charges-calendar-month — a merge/unmerge triggered from
+   here can't redraw it in place the way the calendar day-drawer does, so charge_card.html falls
+   back to a full reload for exactly this one context. #}
+{% set calendar_context = false %}
+{% if charges %}
+<div data-charges-list>
+<div class="space-y-2">
+  {% for c in charges %}
+  {% include "partials/charge_card.html" %}
+  {% endfor %}
+</div>
+{% with address_credit = true %}{% include "partials/_address_credit.html" %}{% endwith %}
+</div>
+{% else %}
+<div class="text-center text-slate-500 py-10">
+  <div class="text-3xl mb-2">🔍</div>
+  <div>{{ t('charges_search_no_results') }}</div>
+</div>
+{% endif %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block autorefresh %}0{% endblock %}{# charge/climate schedule editor forms #}
+{% block title %}{{ t('nav_scheduling') }} — LeapPulse{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-bold text-white">{{ t('nav_scheduling') }}</h1>
+  <p class="text-slate-400 text-sm mt-1">{{ t('scheduling_subtitle') }}</p>
+</div>
+
+<div class="space-y-6">
+  <!-- Charge schedule (cmd 190) + climate pre-conditioning schedule (cmd 171). Both write on the
+       B10; climate was unblocked 2026-06-07 (ClimaSchedulerT01 — the -2 was an expired start_time). -->
+  {% include "partials/charge_schedule.html" %}
+  {% include "partials/climate_schedule.html" %}
+</div>
+{% endblock %}

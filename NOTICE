@@ -1,0 +1,32 @@
+LeapPulse (零脉)
+Copyright (C) 2026 LeapPulse Contributors
+License: GNU Affero General Public License v3.0 (AGPL-3.0) — see LICENSE.
+
+This project is a modified and rebranded derivative work based on open-source
+projects under AGPL-3.0 / MIT licenses:
+
+1. ProtossBlaster/leapmotor-mate (https://github.com/ProtossBlaster/leapmotor-mate)
+   License: GNU AGPL-3.0
+   Role: Core vehicle telemetry recorder, SQLite data model, analytics & remote
+         control architecture.
+
+2. MiRaToo/ha-leapmotor-cn (https://github.com/MiRaToo/ha-leapmotor-cn)
+   License: GNU AGPL-3.0
+   Role: Mainland China Leapmotor cloud API protocol, HKDF/AES-GCM/ECDSA-P256
+         crypto & SMS authentication reference.
+
+3. MiRaToo/LeapMore (https://github.com/MiRaToo/LeapMore)
+   License: MIT
+   Role: Mainland China Leapmotor model battery pack specifications and UX
+         reference.
+
+Summary of Modifications (2026):
+- Added Mainland China cloud region (REGION=CN) adapter, SMS auth, GCJ-02/WGS-84
+  coordinate conversion, AMap geocoder/map support, and C11 REEV telemetry fixes.
+- Rebranded application UI, PWA assets, and update checks to LeapPulse (零脉).
+- Redesigned the frontend into a Light-First Bento Card system using precompiled
+  CSS, local Lucide vector icons, and Apache ECharts 5 data visualizations.
+
+In accordance with GNU AGPL-3.0 Sections 5 and 13, complete corresponding source
+code and modification notices are made available via the project repository
+configured in the application's About & Open-Source Attribution card.

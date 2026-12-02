@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ t('vehicle_title') }} — LeapPulse{% endblock %}
+{% block content %}
+
+<div class="mb-6">
+  <h1 class="text-2xl font-bold text-white">{{ t('vehicle_title') }}</h1>
+  <p class="text-slate-400 text-sm">{{ t('vehicle_subtitle') }}</p>
+</div>
+
+<div id="vehicle-status"
+     hx-get="api/vehicle-status"
+     hx-trigger="load, every 30s"
+     hx-swap="innerHTML">
+  <div class="card text-slate-500 text-sm">…</div>
+</div>
+
+{# Each tyre's daily pressure (D#483): asked once — it changes once a day, not every 30 s. #}
+<div id="tyre-history" class="mt-5"
+     hx-get="api/tyre-history"
+     hx-trigger="load"
+     hx-swap="innerHTML"></div>
+
+{% endblock %}

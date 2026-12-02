@@ -1,0 +1,111 @@
+{# The chart under a charge: one chart in bands on the session's time axis, like the trip's —
+   charging (the car's DC power, the wallbox's AC power beside it where a wallbox is mapped and the
+   charge is at home, the minutes the car said were left), battery (the SoC: the car's range climbs
+   with it through a charge, so its line would only repeat it) and temperatures (the coldest cell's, the outside air at the car's spot from the weather). Drawn by
+   static/band-chart.js; the Wallbox page's AC-vs-DC comparison is this same chart. #}
+{% if power and power|length > 1 %}
+{% set has_wb = (wb_power or [])|reject('none')|list %}
+{# What the readings say in a line, before the chart says it in curves (main.py _charge_facts). #}
+{% if facts and (facts.battery_temp or facts.outside_temp or facts.avg_kw) %}
+<div class="charge-facts text-xs text-slate-400 mb-2 flex flex-wrap gap-x-3" data-charge-facts>
+  {% if facts.battery_temp %}{% set b0, b1 = facts.battery_temp[0]|temp(0), facts.battery_temp[1]|temp(0) %}<span>🔋 {{ t('battery_temp') }} {{ b0 if b0 == b1 else b0.rsplit(' ', 1)[0] ~ ' → ' ~ b1 }}</span>{% endif %}
+  {% if facts.outside_temp %}<span>🌡 {{ t('outside_temp_label') }} {{ facts.outside_temp[0]|temp_range(facts.outside_temp[1], 1) }}</span>{% endif %}
+  {% if facts.avg_kw %}<span>⚡ {{ facts.avg_kw|dec(1) }} kW {{ t('charge_avg_power') }}</span>{% endif %}
+</div>
+{% endif %}
+{# Each entry switches its line on and off; an empty square is a line switched off. The bars
+   separate the bands, top to bottom. A line the session has no readings for stays hidden. #}
+<div class="flex justify-end mb-1">
+<span id="pcl-{{ cid }}" class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-slate-500">
+  <button type="button" class="whitespace-nowrap" data-series="power" aria-pressed="true"><span data-swatch style="color:#fbbf24">■</span> {{ t('wb_series_car') if has_wb else t('power') }}</button>
+  <button type="button" class="whitespace-nowrap" data-series="wallbox" aria-pressed="true" style="display:none"><span data-swatch style="color:#34d399">■</span> {{ t('wb_series_wallbox') }}</button>
+  <button type="button" class="whitespace-nowrap" data-series="remaining" aria-pressed="true" data-tip="{{ t('chart_time_remaining_help') }}" style="display:none"><span data-swatch style="color:#f472b6">■</span> {{ t('time_remaining') }}</button>
+  <span class="text-slate-700" aria-hidden="true">|</span>
+  <button type="button" class="whitespace-nowrap" data-series="soc" aria-pressed="true" style="display:none"><span data-swatch style="color:#22c55e">■</span> {{ t('soc') }}</button>
+  <span id="pcl-bar3-{{ cid }}" class="text-slate-700" aria-hidden="true" style="display:none">|</span>
+  <button type="button" class="whitespace-nowrap" data-series="batt" aria-pressed="true" data-tip="{{ t('chart_battery_temp_help') }}" style="display:none"><span data-swatch style="color:#facc15">■</span> {{ t('battery_temp') }}</button>
+  <button type="button" class="whitespace-nowrap" data-series="outside" aria-pressed="true" data-tip="{{ t('chart_outside_temp_help') }}" style="display:none"><span data-swatch style="color:#38bdf8">■</span> {{ t('outside_temp_label') }}</button>
+</span>
+</div>
+<div id="pc-{{ cid }}" class="-mx-1"></div>
+<script>
+(function () {
+  var el = document.getElementById('pc-{{ cid }}');
+  if (!el || typeof echarts === 'undefined' || typeof mateBandChart === 'undefined') return;
+  if (el._c) { try { el._c.destroy(); } catch (e) {} }
+  // The axis is categorical, so a hole in the recording gets blanks, as on the trip's chart.
+  var full = mateBandChart.spread({{ times|tojson }}.map(function (t) { return new Date(t).getTime(); }));
+  // No more slots than the chart has pixels (ApexCharts pays for every category): every K-th slot and the last,
+  // the readings either side of a hole and, where no K-th slot falls in it, its first blank, so a pause still breaks the line.
+  var K = Math.max(1, Math.ceil(full.at.length / (el.clientWidth || 300)));
+  function holeEnd(j) { while (j + 1 < full.at.length && full.at[j + 1] == null) j++; return j; }
+  var kept = full.at.map(function (_, j) { return j; }).filter(function (j) {
+    if (j % K === 0 || j === full.at.length - 1) return true;
+    var before = j > 0 && full.at[j - 1] == null, after = j + 1 < full.at.length && full.at[j + 1] == null;
+    if (full.at[j] != null) return before || after;
+    return !before && holeEnd(j) < j + K - j % K;
+  });
+  var sp = { slots: kept.map(function (j) { return full.slots[j]; }), at: kept.map(function (j) { return full.at[j]; }) };
+  function col(arr) { return sp.at.map(function (i) { return i == null || arr[i] == null ? null : arr[i]; }); }
+
+  // The axis and the hover box tell the time of day in Mate's zone, each moment at its own offset
+  // (a night's charge can cross a clock change); the hover box adds the time since the first reading.
+  var zone = {{ display_tz_name()|tojson }};
+  function clock(opts) {
+    try { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: zone }, opts)); }
+    catch (e) { return new Intl.DateTimeFormat('en-GB', opts); }   // a zone this browser does not know: its own
+  }
+  var axisClock = clock({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  var hoverClock = clock({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  var labels = sp.slots.map(function (ms) { return isNaN(ms) ? '' : axisClock.format(ms); });
+  var t0 = sp.slots[0];
+  function since(ms) {
+    var m = Math.max(0, Math.round((ms - t0) / 60000));
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  }
+  function clockAt(i) { var ms = sp.slots[i]; return isNaN(ms) ? '' : hoverClock.format(ms) + ' (' + since(ms) + ')'; }
+
+  // Display units (data stays metric); the temperature map is linear (°F = °C × 9/5 + 32).
+  var tempA = {{ temp_val(1, 6) - temp_val(0, 6) }}, tempB = {{ temp_val(0, 6) }}, tempUnit = {{ temp_unit()|tojson }};
+  function scaled(arr, a, b) { return arr.map(function (v) { return v != null ? v * a + (b || 0) : v; }); }
+  var niceScale = mateBandChart.niceScale, extent = mateBandChart.extent, present = mateBandChart.present;
+
+  var C = {
+    power:     { name: {{ (t('wb_series_car') if has_wb else t('power'))|tojson }}, color: '#fbbf24', data: col({{ power|tojson }}), unit: 'kW', dec: 2 },
+    wallbox:   { name: {{ t('wb_series_wallbox')|tojson }}, color: '#34d399', data: col({{ (wb_power or [])|tojson }}), unit: 'kW', dec: 2 },
+    remaining: { name: {{ t('time_remaining')|tojson }}, color: '#f472b6', data: col({{ remaining_min|tojson }}), unit: 'min', dec: 0 },
+    soc:       { name: {{ t('soc')|tojson }}, color: '#22c55e', data: col({{ soc|tojson }}), unit: '%', dec: 1 },
+    batt:      { name: {{ t('battery_temp')|tojson }}, color: '#facc15', data: scaled(col({{ battery_temp|tojson }}), tempA, tempB), unit: tempUnit, dec: 0 },
+    outside:   { name: {{ t('outside_temp_label')|tojson }}, color: '#38bdf8', data: scaled(col({{ outside_temp|tojson }}), tempA, tempB), unit: tempUnit, dec: 1 },
+  };
+  // Lines of one unit in a band share a scale, so the two powers and the two temperatures compare by eye.
+  // A power and a countdown start at zero: their scale grows upwards to its least span, never below.
+  function top(id) { return present(C[id].data) ? extent(C[id].data)[1] : 0; }
+  C.power.scale = C.wallbox.scale = niceScale(0, Math.max(top('power'), top('wallbox'), 4), 4);
+  if (present(C.remaining.data)) C.remaining.scale = niceScale(0, Math.max(top('remaining'), 20), 20);
+  if (present(C.soc.data)) {
+    var s = extent(C.soc.data);
+    C.soc.scale = niceScale(s[0], s[1], 4);
+    if (C.soc.scale[1] > 100) C.soc.scale = [100 - (C.soc.scale[1] - C.soc.scale[0]), 100];
+  }
+  var temps = C.batt.data.concat(C.outside.data);
+  if (present(temps)) { var te = extent(temps); C.batt.scale = C.outside.scale = niceScale(te[0], te[1], 4); }
+
+  // No band holds more than two units, one scale on each side; the temperatures' band has one.
+  var BANDS = [{ ids: ['power', 'wallbox', 'remaining'], left: 'power', right: 'remaining' },
+               { ids: ['soc'], left: 'soc', right: null },
+               { ids: ['batt', 'outside'], left: 'batt', right: null }];
+  if (present(temps)) document.getElementById('pcl-bar3-{{ cid }}').style.display = '';
+
+  // Which lines show is remembered in this browser for every charge.
+  mateBandChart(el, {
+    labels: labels, lines: C, bands: BANDS,
+    legend: document.getElementById('pcl-{{ cid }}'),
+    storageKey: 'mate.chargeChart.shown',
+    hoverTitle: clockAt,
+  });
+})();
+</script>
+{% else %}
+<div class="text-xs text-slate-500 py-2">{{ t('no_power_data') }}</div>
+{% endif %}

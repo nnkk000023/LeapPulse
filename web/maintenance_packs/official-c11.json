@@ -1,0 +1,25 @@
+{
+  "schema": "leapconnect.maintenance.pack/1",
+  "name": "零跑 C11 (增程 REEV / 纯电 BEV) — 原厂参考保养计划",
+  "author": "Mate China Adapter (基于零跑 C11 2023/2024 增程及纯电用户手册整理)",
+  "verified": false,
+  "source": "零跑 C11 2023/2024 用户手册参考周期（实际以随车保养手册为准）",
+  "version": 1,
+  "description": "适用于零跑 C11 增程版（含增程器机油/机滤/空滤/火花塞）与纯电版（制动液、冷却液、减速器油、空调滤芯、轮胎换位与三电检查）。首保及常规保养周期以随车手册及官方 App 为准。",
+  "model_compat": ["C11"],
+  "items": [
+    { "service_type": "engine_oil_filter_replace", "label": "增程器机油及机油滤清器 — 更换（仅增程版）", "category": "engine", "interval_km": 10000, "interval_months": 12, "trigger_mode": "or", "priority": "important" },
+    { "service_type": "engine_air_filter_replace", "label": "发动机空气滤清器 — 更换（仅增程版）", "category": "engine", "interval_km": 20000, "interval_months": 24, "trigger_mode": "or", "priority": "routine" },
+    { "service_type": "spark_plug_replace", "label": "火花塞 — 更换（仅增程版）", "category": "engine", "interval_km": 40000, "interval_months": 48, "trigger_mode": "or", "priority": "important" },
+    { "service_type": "fuel_filter_replace", "label": "燃油滤清器 — 更换（仅增程版）", "category": "engine", "interval_km": 40000, "interval_months": 48, "trigger_mode": "or", "priority": "routine" },
+    { "service_type": "cabin_filter_replace", "label": "空调滤清器 — 更换", "category": "climate", "interval_km": 20000, "interval_months": 12, "trigger_mode": "or", "priority": "routine" },
+    { "service_type": "brake_fluid_replace", "label": "制动液 (DOT4) — 更换", "category": "brakes", "interval_km": 40000, "interval_months": 24, "trigger_mode": "or", "priority": "important" },
+    { "service_type": "coolant_replace", "label": "冷却液 — 更换", "category": "cooling", "interval_km": 40000, "interval_months": 48, "trigger_mode": "or", "priority": "important" },
+    { "service_type": "reducer_oil_replace", "label": "减速器齿轮油 — 更换", "category": "drivetrain", "interval_km": 60000, "trigger_mode": "km", "priority": "important" },
+    { "service_type": "tire_rotation", "label": "轮胎换位（检查胎压与磨损）", "category": "tires", "interval_km": 10000, "trigger_mode": "km", "priority": "routine" },
+    { "service_type": "tire_replace", "label": "轮胎 — 更换（花纹深度 < 3 mm 时）", "category": "tires", "interval_km": 50000, "interval_months": 36, "trigger_mode": "or", "priority": "important" },
+    { "service_type": "wiper_blades_replace", "label": "雨刮片 — 检查/更换", "category": "exterior", "interval_months": 12, "trigger_mode": "time", "priority": "routine" },
+    { "service_type": "battery_pack_inspect", "label": "动力电池及高压线束 — 常规检测 (SOH/绝缘)", "category": "battery", "interval_km": 20000, "interval_months": 12, "trigger_mode": "or", "priority": "important" },
+    { "service_type": "brake_pads_inspect", "label": "制动片与制动盘 — 厚度检查", "category": "brakes", "interval_km": 20000, "interval_months": 12, "trigger_mode": "or", "priority": "routine" }
+  ]
+}

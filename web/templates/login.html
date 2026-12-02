@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}" class="h-full" data-theme="light">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <base href="{{ request.headers.get('x-ingress-path', '') }}/">
+  <title>{{ t('login_title') }} — LeapPulse</title>
+  <script>
+    (function () {
+      var m = localStorage.getItem('leappulse-theme') || 'light';
+      var t = m === 'system' ? (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light') : m;
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <link rel="stylesheet" href="static/leappulse.css">
+</head>
+<body class="h-full flex items-center justify-center p-4">
+  <form method="post" action="login"
+        class="card w-full max-w-sm rounded-2xl p-6 space-y-4">
+    <div class="text-center flex flex-col items-center">
+      <img src="static/leappulse-icon.svg" alt="LeapPulse" class="w-11 h-11 rounded-xl mb-2">
+      <div class="text-xl font-bold">Leap<span class="text-brand">Pulse</span> <span class="text-xs font-medium text-slate-400">零脉</span></div>
+      <div class="text-sm text-slate-400 mt-1">{{ t('login_title') }}</div>
+    </div>
+    {% if error %}
+    <div class="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+      {# Say WHY the attempt was refused: a wrong password and a closed door look identical
+         otherwise, and the honest owner is the one most likely to hit the throttle. #}
+      {{ t('login_throttled') if throttled else t('login_error') }}
+    </div>
+    {% endif %}
+    <div>
+      <label class="block text-xs text-slate-400 mb-1">{{ t('login_password') }}</label>
+      <input type="password" name="password" autofocus autocomplete="current-password"
+             class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-600 text-white
+                    text-sm focus:outline-none focus:border-brand">
+    </div>
+    <button type="submit"
+            class="w-full bg-brand text-white text-sm font-semibold rounded-lg px-4 py-2.5 hover:opacity-90">
+      {{ t('login_button') }}
+    </button>
+  </form>
+</body>
+</html>

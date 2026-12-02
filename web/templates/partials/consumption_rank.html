@@ -1,0 +1,36 @@
+<div class="flex items-center justify-between mb-2">
+  <h2 class="font-semibold text-white">{{ t('consumption_trend') }}</h2>
+  {% if cr and cr.rank %}
+  <span class="text-xs px-2 py-0.5 rounded-full bg-green-400/10 text-green-400 border border-green-400/30">{{ t('rank') }} {{ cr.rank }}</span>
+  {% endif %}
+</div>
+
+{% if cr and cr.weeks %}
+<div id="ec-chart" class="-mx-2" style="height:175px"></div>
+<div class="text-xs text-slate-500 mt-1">
+  {{ t('current_consumption') }}: <span class="text-white font-medium">{{ cr.current_ec | eff }}</span>
+</div>
+<script>
+(function () {
+  var el = document.getElementById('ec-chart');
+  if (!el || typeof LeapPulseCharts === 'undefined') return;
+  if (el._c) { try { el._c.destroy(); } catch (e) {} }
+  var data = [{% for w in cr.weeks %}{{ eff_val(w.ec) if w.ec else 'null' }}{{ "," if not loop.last }}{% endfor %}];
+  var labels = {{ cr.weeks | map(attribute='start') | list | tojson }}.map(function (s) {
+    if (!s) return '';
+    var p = s.split('-');
+    return p.length === 3 ? p[2] + '/' + p[1] : s.slice(5);
+  });
+  LeapPulseCharts.area(el, {
+    labels: labels,
+    data: data,
+    name: '{{ eff_unit() }}',
+    unit: '{{ eff_unit() }}',
+    color: '#0d9488',
+    dec: 1
+  });
+})();
+</script>
+{% else %}
+<div class="text-center py-4 text-slate-500 text-sm">{{ t('eb_no_data') }}</div>
+{% endif %}

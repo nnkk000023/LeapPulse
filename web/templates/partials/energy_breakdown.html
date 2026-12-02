@@ -1,0 +1,100 @@
+<div class="flex items-center justify-between mb-3">
+  {% if eb_label %}
+  <span class="text-sm font-medium text-slate-200">{{ eb_label }}</span>
+  {% else %}
+  <h2 class="font-semibold text-white">{{ t('energy_distribution') }}</h2>
+  {% endif %}
+  {# With the distance row below, the total is one of its columns. #}
+  {% if eb and eb.total_kwh and eb.total_kwh > 0 and not eb.distance_km %}
+  <span class="text-xs text-slate-500">{% if not eb_label %}{{ t('last_week') }} · {% endif %}{{ eb.total_kwh | nice }} kWh</span>
+  {% endif %}
+</div>
+
+{% if eb and eb.total_kwh and eb.total_kwh > 0 %}
+{% if eb.distance_km %}
+<!-- Distanza/Durata/Media — come la schermata "Dall'ultima ricarica" dell'auto stessa -->
+<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 pb-4 border-b border-slate-700/60">
+  <div>
+    <div class="text-xs text-slate-400">{{ t('distance') }}</div>
+    <div class="text-white font-bold mt-1">{{ eb.distance_km | dist(1) }}</div>
+  </div>
+  <div>
+    <div class="text-xs text-slate-400">{{ t('duration') }}</div>
+    <div class="text-white font-bold mt-1">{{ fmt_dur(eb.duration_min) }}</div>
+  </div>
+  {# The Statistics help only where the figure IS the Statistics one (`avg_kwh100_basis` = battery):
+     it explains why a range-extender's electric average covers the battery-only kilometres, which
+     is not what the Trips/Report copy prints. #}
+  <div{% if eb.avg_kwh100_basis == 'battery' %} title="{{ t('stats_eff_help') }}"{% endif %}>
+    <div class="text-xs text-slate-400">{{ t('avg_efficiency') }}</div>
+    <div class="text-white font-bold mt-1">{% if eb.avg_kwh100 %}{{ eb.avg_kwh100 | eff }}{% else %}—{% endif %}</div>
+    {# Which kilometres the average speaks for — shown only when they differ from the distance
+       beside it (beta #40 @michapr: an all-trips average that sat below both of its own months,
+       because getEC covered 992 km of his 1172).
+       The wording follows the BASIS, not the car: on the Statistics page a range-extender divides
+       Mate's own battery-only pair (`avg_kwh100_basis` = battery) and says so; on the Trips and
+       Report pages the card divides by the getEC kilometres like the strips around it (beta #40),
+       and "over N km" is the true sentence there. Why the two pages differ is in
+       `_enrich_eb_with_trip_totals` (@michapr, beta #41). #}
+    {% if eb.avg_kwh100 and eb.avg_kwh100_km and eb.distance_km
+          and (eb.distance_km - eb.avg_kwh100_km) > 0.5 %}
+    <div class="text-[11px] text-slate-500 mt-0.5">{{ (t('stats_eff_over_km_reev') if eb.avg_kwh100_basis == 'battery' else t('stats_eff_over_km')).format(km=eb.avg_kwh100_km|nice) }}</div>
+    {% endif %}
+  </div>
+  <div>
+    <div class="text-xs text-slate-400">{{ t('ec_total') }}</div>
+    <div class="text-white font-bold mt-1">{{ eb.total_kwh | nice }} kWh</div>
+  </div>
+  {# REEV — the petrol half of the same window (@michapr, beta #11). Only when litres were actually
+     burned: a range-extender week driven on the battery alone must not carry an empty tile, and a
+     BEV never reaches this at all. The L/100 km is over the generator-on distance beside it, not
+     over the whole window. #}
+  {% if is_reev and eb.fuel_l %}
+  <div>
+    <div class="text-xs text-slate-400">{{ t('eb_fuel') }}</div>
+    <div class="text-amber-400 font-bold mt-1">{{ eb.fuel_l | nice }}<span class="text-xs font-normal text-slate-400"> L</span></div>
+    {% if eb.fuel_l_100km %}
+    <div class="text-[11px] text-amber-300/80 mt-0.5" title="{{ t('eb_fuel_over_engine_km') }}">
+      {{ eb.fuel_l_100km | nice }} L/100km
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% elif eb.trips_since %}
+<!-- Finestra che inizia PRIMA del primo viaggio registrato da Mate: il totale cloud copre tutta la
+     vita dell'auto, i viaggi locali no → niente Distanza/Durata/Media (GitHub #105), solo il perché. -->
+<p class="text-[11px] text-slate-500 mb-4 pb-3 border-b border-slate-700/60 leading-snug">{{ t('ec_trips_partial').format(d=eb.trips_since) }}</p>
+{% endif %}
+{% if eb.cloud_short %}
+<!-- Il totale del cloud è molto sotto la somma dei viaggi di Mate per la stessa finestra: l'auto non
+     è riuscita a caricare tutte le sessioni (#212). Qui i valori restano quelli del cloud — la
+     ripartizione Guida/Clima/Altro esiste solo lì — ma va detto che descrivono solo una parte. -->
+<p class="text-[11px] text-amber-400/80 mb-4 pb-3 border-b border-slate-700/60 leading-snug">
+  {{ t('ec_cloud_short_split').format(local=eb.local_kwh) }}</p>
+{% endif %}
+<div class="flex w-full h-4 rounded-full overflow-hidden bg-slate-700 mb-4">
+  {% if eb.driving_pct %}<div class="bg-brand"     style="width:{{ eb.driving_pct }}%"></div>{% endif %}
+  {% if eb.ac_pct %}<div class="bg-sky-400"        style="width:{{ eb.ac_pct }}%"></div>{% endif %}
+  {% if eb.other_pct %}<div class="bg-amber-400"   style="width:{{ eb.other_pct }}%"></div>{% endif %}
+</div>
+<div class="grid grid-cols-3 gap-3">
+  <div>
+    <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-brand"></span><span class="text-xs text-slate-400">{{ t('eb_driving') }}</span></div>
+    <div class="text-white font-bold mt-1">{{ eb.driving_pct | nice }}%</div>
+    <div class="text-xs text-slate-500">{{ eb.driving_kwh | nice }} kWh</div>
+  </div>
+  <div>
+    <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span><span class="text-xs text-slate-400">{{ t('eb_ac') }}</span></div>
+    <div class="text-white font-bold mt-1">{{ eb.ac_pct | nice }}%</div>
+    <div class="text-xs text-slate-500">{{ eb.ac_kwh | nice }} kWh</div>
+  </div>
+  <div>
+    <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span class="text-xs text-slate-400">{{ t('eb_other') }}</span></div>
+    <div class="text-white font-bold mt-1">{{ eb.other_pct | nice }}%</div>
+    <div class="text-xs text-slate-500">{{ eb.other_kwh | nice }} kWh</div>
+  </div>
+</div>
+{% else %}
+<div class="text-center py-4 text-slate-500 text-sm">{{ t('eb_no_data') }}</div>
+{% endif %}

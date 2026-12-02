@@ -1,0 +1,432 @@
+{% extends "base.html" %}
+{% block autorefresh %}0{% endblock %}{# own HTMX status poll (every 30s) #}
+{% block title %}{{ t('nav_overview') }} — LeapPulse{% endblock %}
+
+{% block content %}
+<style>
+  #hero-card .hero-chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;padding:4px 9px;border-radius:999px;line-height:1}
+  /* The charging chip packs a lot (kW · SoC · time · target %). Keep it on ONE line at every
+     width; in the narrow 3-column (lg) layout the hero card is only ~190px wide, so shrink the
+     font a touch there to stop it wrapping and splitting "al 90%" across two lines over the car. */
+  #hero-card .hero-chip--charge{white-space:nowrap;max-width:100%}
+  #hero-card .hero-chip--cable{flex-wrap:wrap;justify-content:center;row-gap:3px}
+  @media (max-width:480px){ #hero-card .hero-chip--cable{font-size:11px} }
+  @media (min-width:1024px){ #hero-card .hero-chip--charge{font-size:11px;padding-left:7px;padding-right:7px} }
+  #hero-card .hero-stream{position:relative;width:64px;height:8px;border-radius:999px;background:rgba(20,184,166,.15);overflow:hidden}
+  #hero-card .hero-stream span{position:absolute;top:2px;width:4px;height:4px;border-radius:50%;background:#5eead4;animation:heroFlow 1.2s linear infinite}
+  #hero-card .hero-stream span:nth-child(2){animation-delay:.3s}
+  #hero-card .hero-stream span:nth-child(3){animation-delay:.6s}
+  #hero-card .hero-stream span:nth-child(4){animation-delay:.9s}
+  @keyframes heroFlow{0%{left:-6px;opacity:0}15%{opacity:1}85%{opacity:1}100%{left:64px;opacity:0}}
+  /* JS-driven persistent ⏳ on a movement command's button: shown from the press until the car actually
+     confirms the new state (the button toggles to its opposite) or a 30s timeout. Overrides the
+     htmx-indicator rule (which only covers the brief HTTP request) and keeps it centered. */
+  #hero-card .spin-on{display:flex!important;opacity:1!important}
+  /* While a command is in progress the buttons are inert — the click never reaches htmx, so no confirm
+     popup fires and the hidden cooldown can't be tripped. Dimmed so it reads as "wait". The ⏳ overlay is
+     a sibling (not a <button>), so it stays fully visible. */
+  #hero-cmds.cmds-busy button{pointer-events:none;opacity:.45}
+</style>
+<div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-bold text-white">{{ t('overview_title') }}</h1>
+    <p class="text-slate-400 text-sm mt-1">{{ vehicle.car_type if vehicle else 'LeapMotor' }} {{ t('live_status') }}</p>
+  </div>
+  {# Whether the data on this page can be trusted — beside the heading, where a glance lands
+     first, on its own refresh so it stays current between the cards' own reloads. #}
+  {% if data_link %}
+  <div id="link-pill" class="w-full sm:w-auto sm:max-w-[36rem]" hx-get="api/link-pill" hx-trigger="every 30s" hx-swap="innerHTML">
+    {% include "partials/link_pill.html" %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+
+  <!-- Status card (auto-refresh every 30s via HTMX) -->
+  <div class="card md:col-span-1"
+       id="status-card"
+       hx-get="api/status-card"
+       hx-trigger="load, every 30s"
+       hx-swap="innerHTML">
+    {% include "partials/status_card.html" %}
+  </div>
+
+  <!-- Vehicle hero: image + live status overlaid + quick commands (+ charging animation).
+       Auto-refreshes every 30s so the chips and toggle states stay current. Replaces the old
+       plain picture card; content lives in partials/overview_hero.html. -->
+  <div class="card md:col-span-1 lg:col-span-1 flex flex-col min-h-64" id="hero-card">
+    {# Only #hero-body is swapped on refresh. The command-feedback line + readiness indicator below it
+       live OUTSIDE the swap, so a refresh never re-renders them — that flash of the server's default
+       green "ready" is exactly what used to flicker, and the swap is what detached the ⏳. They stay
+       visually inside the card, right under the buttons. #}
+    <div id="hero-body" class="flex-1 flex flex-col"
+         hx-get="api/overview-hero" hx-trigger="every 30s" hx-swap="innerHTML">
+      {% include "partials/overview_hero.html" %}
+    </div>
+    <div id="hero-cmd-result" class="text-center text-[11px] mt-2 min-h-[14px]"></div>
+    <div id="cmd-ready" class="text-center text-[10px] mt-0.5 text-emerald-400">{{ t('cmd_ready') }}</div>
+  </div>
+
+  <!-- Last charge -->
+  <div class="card md:col-span-1">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-semibold text-white">{{ t('last_charge') }}</h2>
+      <a href="charges" class="text-brand text-sm hover:underline">{{ t('all_charges') }}</a>
+    </div>
+    {% if last_charge %}
+    <div class="space-y-3">
+      {# The same figure the charge card leads with, and the same second line under it — decided
+         in db_reader.charge_energy_view for both. It used to say the battery figure alone, beside
+         a cost computed on the wallbox counter: a €/kWh that exists on no other screen. #}
+      {% set e = charge_energy(last_charge) %}
+      <div>
+        <div class="flex justify-between items-center">
+          <span class="stat-label">{{ t('energy') }}</span>
+          <span class="text-xl font-bold text-yellow-400">+{{ e.headline_kwh|dec(1) }} kWh
+            {% if e.headline == 'wallbox' %}<span class="text-[10px] font-normal text-blue-400" title="{{ t('wallbox_billed_help') }}">🔌 {{ t('wallbox_billed') }}</span>
+            {% elif e.headline == 'delivered' %}<span class="text-[10px] font-normal text-blue-400" title="{{ t('cal_kwh_delivered_help') }}">🔌 {{ t('cal_kwh_delivered') }}</span>
+            {% else %}<span class="text-[10px] font-normal text-slate-400" title="{{ t('energy_in_battery_help') }}">🔋 {{ t('energy_in_battery') }} (DC)</span>{% endif %}
+          </span>
+        </div>
+        {% if e.headline != 'battery' %}
+        <div class="text-right text-[10px] text-slate-400" title="{{ t('wallbox_billed_help') if e.headline == 'wallbox' else t('energy_in_battery_help') }}">
+          🔋 {{ e.battery_kwh|dec(1) }} kWh {{ t('energy_in_battery') }} (DC){% if e.wallbox_eff is not none %} · {{ t('efficiency') }} {{ e.wallbox_eff|dec(0) }}%{% endif %}
+        </div>
+        {% elif e.gross_kwh %}
+        <div class="text-right text-[10px] text-slate-400" title="{{ t('gross_kwh_help') }}">
+          🔌 {{ e.gross_kwh|dec(2) }} kWh {{ t('gross_kwh_short') }}{% if e.gross_eff is not none %} · {{ t('efficiency') }} {{ e.gross_eff|dec(0) }}% ({{ t('gross_kwh_lost') }} {{ e.gross_lost_kwh|dec(1) }} kWh){% endif %}
+        </div>
+        {% endif %}
+      </div>
+      <div class="flex justify-between text-sm">
+        <span class="text-slate-400">{{ t('soc') }}</span>
+        {# A charge typed in without a SoC carries none: an em dash, as on its charge card (#188), not a
+           measured-looking 0% → 0% (#451). A real 0 is still a reading. #}
+        {% if last_charge.start_soc is not none and last_charge.end_soc is not none %}
+        <span class="text-white">{{ last_charge.start_soc|dec(0) }}% → {{ last_charge.end_soc|dec(0) }}%</span>
+        {% else %}
+        <span class="text-white" data-tip="{{ t('soc_unknown_hint') }}" tabindex="0">—</span>
+        {% endif %}
+      </div>
+      <div class="flex justify-between text-sm">
+        <span class="text-slate-400">{{ t('duration') }}</span>
+        <span class="text-white">{{ fmt_dur(last_charge.duration_min) }}</span>
+      </div>
+      <div class="flex justify-between text-sm">
+        <span class="text-slate-400">{{ t('type') }}</span>
+        <span class="text-white {% if last_charge.charge_type == 'DC' %}text-yellow-400{% endif %}">
+          {{ last_charge.charge_type or 'AC' }}
+          {% if last_charge.max_power_kw %} · {{ last_charge.max_power_kw|dec(1) }} kW{% endif %}
+        </span>
+      </div>
+      {% if last_charge.cost %}
+      <div class="flex justify-between text-sm">
+        <span class="text-slate-400">{{ t('cost') }}</span>
+        <span class="text-white">{{ last_charge.cost | money }}</span>
+      </div>
+      {% endif %}
+      {% if last_charge.location_name %}
+      <div class="flex justify-between text-sm gap-3">
+        <span class="text-slate-400">📍</span>
+        <span class="text-white truncate text-right">{{ last_charge.location_name }}</span>
+      </div>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="text-center py-6 text-slate-500 text-sm">{{ t('no_charges') }}</div>
+    {% endif %}
+    {# V2L (vehicle-to-load) — ALWAYS shown, all fields, live via htmx: the "Last charge" card is
+       static, so the inner block self-refreshes every 10 s (matches the V2L poll cadence, so no
+       instantaneous-power sample is missed) to track the power during a session. We don't assume
+       which models lack it; the data decides. Read-only (needs P + device). #}
+    {% if v2l %}
+    <div class="mt-4 pt-4 border-t border-slate-700/60 space-y-2.5"
+         hx-get="api/v2l-card" hx-trigger="load, every 10s" hx-swap="innerHTML">
+      {% include "partials/v2l_card.html" %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Map (last known position) -->
+  <div class="card md:col-span-1 lg:col-span-1 min-h-64">
+    <link rel="stylesheet" href="static/vendor/leaflet/leaflet.css"/>
+    <script src="static/vendor/leaflet/leaflet.js"></script>
+    <script src="static/trip-track.js"></script>
+    <div id="map-box"{% if last_position.lat is none %} style="display:none"{% endif %}>
+      {# The heading, not a popup on the map, says how old the position is: a popup covered the
+         map above the car and was cut off near an edge. The car's name is at the top of the page. #}
+      <div class="stat-label mb-3">{{ t('last_position') }} <span id="map-when" class="normal-case whitespace-nowrap">{% if last_position.ago %}({{ last_position.ago }}){% endif %}</span></div>
+      <div id="map" class="w-full rounded-lg" style="height:280px"></div>
+    </div>
+    <div id="map-empty"{% if last_position.lat is not none %} style="display:none"{% endif %}>
+      <div class="flex items-center justify-center h-64 text-slate-500">
+        <div class="text-center">
+          <div class="text-4xl mb-2">🗺</div>
+          <div>{{ t('last_position') }}</div>
+        </div>
+      </div>
+    </div>
+    {# The marker follows the car. It was drawn once, at page load, beside a status card that
+       refreshes itself — so the page said "6 s ago" over a position from whenever it was opened.
+       The page embeds main._last_position for its first paint, and the map polls the same builder
+       at /api/last-position, as often as it says. One request at a time, and none while the tab is
+       hidden: a reply can never arrive after a newer one and move the marker back. A request is
+       given one interval, body included, and aborted after it — a reply that late is older than
+       the next one would be, and a connection a proxy left hanging must not stop the map for good.
+       A reply without a usable interval keeps the last one; a reply that says there is no
+       position brings the placeholder back, and anything else that is not a position is treated
+       like a failed poll. The map pans only when the car moves — further than a parked car's GPS
+       wanders — and then recentres on it once it comes within a quarter of the view from an edge,
+       before it reaches the edge. Never under the owner's hand: a move that arrives while the map
+       is being dragged, flung or zoomed waits until it settles; and never because the owner panned
+       away from a car standing still. Under the marker, the route of today's last trip, as the trip's
+       own page draws it; a map that has one says so (?track=<key>) and gets its points again only
+       when they change. Local data only; nothing here reaches Leapmotor. #}
+    <script>
+      (function () {
+        const START_ZOOM = 15;
+        const FOLLOW_EDGE = 0.25;   // recentre once the car is within a quarter of the view from an edge
+        const STILL_M = 5;          // a parked car's GPS wanders under a metre; less is not the car moving
+        const MAX_TIMER_MS = 2 ** 31 - 1;   // setTimeout fires a longer delay at once
+        const box = document.getElementById('map-box');
+        const empty = document.getElementById('map-empty');
+        const when = document.getElementById('map-when');
+        let map = null, marker = null, refreshS = null, timer = null, busy = false;
+        let track = null, trackKey = null;   // the route drawn, and the key the server gave it
+        let gesture = false, follow = false;   // the owner is moving the map; a car move waits for it
+
+        function show(pos) {
+          if (pos === null || typeof pos !== 'object') return;   // not a reply: as if the poll failed
+          // Keep the last good interval: a missing or broken one would make the timer and the
+          // deadline fire at once, and the map would ask without pause.
+          const s = Number(pos.refresh_s);
+          if (Number.isInteger(s) && s > 0 && s * 1000 <= MAX_TIMER_MS) refreshS = s;
+          if (pos.lat === null || pos.lon === null) {             // no position (yet): the placeholder
+            box.style.display = 'none';
+            empty.style.display = '';
+            return;
+          }
+          if (typeof pos.lat !== 'number' || typeof pos.lon !== 'number') return;   // as if it failed
+          const reappears = box.style.display === 'none';
+          box.style.display = '';
+          empty.style.display = 'none';
+          const at = L.latLng(pos.lat, pos.lon);
+          when.textContent = '(' + pos.ago + ')';
+          if (!map) {
+            map = L.map('map').setView(at, START_ZOOM);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              attribution: '© OpenStreetMap',
+              // OSM blocks tiles with no Referer; send the page origin so they load in privacy-strict Firefox.
+              referrerPolicy: 'origin'
+            }).addTo(map);
+            const icon = L.divIcon({
+              html: '<div style="background:#14b8a6;width:14px;height:14px;border-radius:50%;border:3px solid white;box-shadow:0 0 6px rgba(0,0,0,0.5)"></div>',
+              className: '', iconSize: [14,14], iconAnchor: [7,7]
+            });
+            // Nothing to open on it any more: not a button, not a tab stop.
+            marker = L.marker(at, {icon, interactive: false, keyboard: false}).addTo(map);
+            map.on('movestart', function () { gesture = true; });
+            map.on('moveend', function () { gesture = false; followCar(); });
+          } else {
+            if (reappears) map.invalidateSize();   // a resize while it was hidden measured it as 0×0
+            if (marker.getLatLng().distanceTo(at) >= STILL_M) follow = true;
+            marker.setLatLng(at);
+            followCar();
+          }
+          showTrack(pos.track);
+        }
+
+        // A changed route replaces the one drawn; no segments means it is the one drawn, [] none at all.
+        function showTrack(t) {
+          if (t === null || typeof t !== 'object' || !Array.isArray(t.segments) || t.key === trackKey) return;
+          if (track) track.remove();
+          track = tripTrack(t.segments).addTo(map);
+          trackKey = t.key;
+        }
+
+        // Recentre on a car that moved and now sits near an edge — once the map is still: a panTo
+        // while the owner drags, flings or zooms would fight the gesture or be dropped by it.
+        function followCar() {
+          if (!follow || gesture) return;
+          follow = false;
+          const at = marker.getLatLng();
+          if (!map.getBounds().pad(-FOLLOW_EDGE).contains(at)) map.panTo(at);
+        }
+
+        function schedule() {
+          clearTimeout(timer);
+          timer = setTimeout(refresh, refreshS * 1000);
+        }
+
+        function refresh() {
+          clearTimeout(timer);
+          // Hidden: visibilitychange picks it up again. Busy: the request in flight reschedules.
+          if (document.hidden || busy) return;
+          busy = true;
+          const ctl = new AbortController();
+          const deadline = setTimeout(function () { ctl.abort(); }, refreshS * 1000);
+          const have = trackKey ? '?track=' + encodeURIComponent(trackKey) : '';
+          fetch('api/last-position' + have, { cache: 'no-store', signal: ctl.signal })
+            .then(function (r) { return r.ok ? r.json() : null; })   // an abort rejects this too
+            .then(function (pos) { if (pos) show(pos); })
+            .catch(function () {})
+            .finally(function () { clearTimeout(deadline); busy = false; schedule(); });
+        }
+
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) refresh();
+        });
+        show({{ last_position | tojson }});
+        schedule();
+      })();
+    </script>
+  </div>
+
+  <!-- Recent trips -->
+  <div class="card md:col-span-2 lg:col-span-2">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-semibold text-white">{{ t('recent_trips') }}</h2>
+      <a href="trips" class="text-brand text-sm hover:underline">{{ t('view_all') }}</a>
+    </div>
+    {% if recent_trips %}
+    {# The rows of the Trips page, without their route. #}
+    <div class="space-y-2" data-recent-trips>
+      {% for trip in recent_trips %}{% with route_thumb = false, back = "." %}{% include "partials/trip_row.html" %}{% endwith %}{% endfor %}
+    </div>
+    {% include "partials/_address_credit.html" %}
+    {% else %}
+    <div class="text-center py-6 text-slate-500 text-sm">{{ t('no_trips') }}</div>
+    {% endif %}
+  </div>
+
+</div>
+
+<script>
+// Quick-command feedback on the hero card. We show ONLY the real state (no optimistic fake), so after a
+// command we re-poll the car — the backend boosts the poll — and refetch the hero as the real state lands
+// over the next few seconds. Never a "done" before the car actually reports it.
+
+// Command-readiness lives in these globals (NOT in the swappable card), so a refresh never loses it. The
+// indicator (#cmd-ready) is BINARY — no seconds countdown (Silvio: "evitiamo delay inutili"): RED "command
+// in progress (not yet completed)" while busy, GREEN "ready for a new command" once truly done.
+var sending = false, sendingSince = 0;
+var READY_MSG = {{ t('cmd_ready')|tojson }}, SENDING_MSG = {{ t('cmd_sending')|tojson }};
+
+// A command stays "busy" until BOTH:
+//   • the hidden 10 s floor has elapsed — it matches the backend's anti-spam cooldown, so the instant the
+//     pill turns green the NEXT command is GUARANTEED to be accepted (no green "ready" then a "Non inviato —
+//     riprova tra Ns" rejection — exactly the contradiction this fixes); AND
+//   • for a movement command, the car has REALLY confirmed the new state (its button toggled to the
+//     opposite). lock/unlock don't toggle → no confirm signal → the 10 s floor alone covers them.
+// While busy: the red message + the ⏳ on the pressed slot stay up, AND every command press is blocked
+// (preventDefault) so the user can never trip the cooldown — the wait is fully hidden. `slot` groups
+// open/close of one control under a stable key so the ⏳ survives the button toggling to its opposite.
+var CONFIRM = {open_trunk: 'close_trunk', close_trunk: 'open_trunk',
+               open_windows: 'close_windows', close_windows: 'open_windows'};
+var BUSY_MS = 10000;
+var busyUntil = 0, busyStart = 0, busySlot = null, pendingExpect = null;
+
+function slotOf(cmd) { return /trunk/.test(cmd) ? 'trunk' : /window/.test(cmd) ? 'windows' : cmd; }
+function isBusy()    { return Date.now() < busyUntil || pendingExpect != null; }
+function showSpin(slot, on) {                       // light/clear the ⏳ on a slot's CURRENT button
+  var el = slot && document.querySelector('#hero-body [data-slot="' + slot + '"] .hero-spin');
+  if (el) el.classList.toggle('spin-on', !!on);
+}
+
+function refreshHero() {
+  if (!document.getElementById('hero-body')) return;
+  // Never swap the body while the command's HTTP request is in flight: that detaches the pressed button,
+  // killing its htmx:afterRequest (a detached element can't bubble to the document listener). The
+  // post-command refresh batch re-runs once `sending` is false. (#cmd-ready lives outside #hero-body.)
+  if (sending) return;
+  htmx.ajax('GET', 'api/overview-hero', {target: '#hero-body', swap: 'innerHTML'});
+}
+
+function tick() {                                   // single owner of the pill + the ⏳ (every 300 ms + on swap)
+  if (sending && sendingSince && (Date.now() - sendingSince) > 60000) sending = false;   // watchdog
+  // Movement command confirmed: its opposite button is now in the DOM → the real signal flipped. (Safety:
+  // give up after 30 s if the car never confirms, so the ⏳ can't spin forever.)
+  if (pendingExpect && document.querySelector('#hero-body [hx-post="api/command/' + pendingExpect + '"]')) pendingExpect = null;
+  if (pendingExpect && (Date.now() - busyStart) > 30000) pendingExpect = null;
+  var busy = sending || isBusy();
+  showSpin(busySlot, busy);
+  var grid = document.getElementById('hero-cmds');   // make every command button inert while busy
+  if (grid) grid.classList.toggle('cmds-busy', busy);
+  if (!busy) busySlot = null;
+  var el = document.getElementById('cmd-ready');
+  if (el) {
+    el.textContent = busy ? SENDING_MSG : READY_MSG;
+    el.className = 'text-center text-[10px] mt-0.5 ' + (busy ? 'text-rose-400' : 'text-emerald-400');
+  }
+}
+setInterval(tick, 300);
+
+function keepNotice() {   // leave an error / driving-blocked notice up to be read, then clear it
+  setTimeout(function () { var n = document.getElementById('hero-cmd-result');
+                           if (n && n.querySelector('[data-warn]')) n.innerHTML = ''; }, 5000);
+}
+
+// Press a command → light the ⏳ on its slot + go red. While ALREADY busy (or a request is in flight),
+// BLOCK the press (preventDefault): the next command isn't available yet, so we never even send it — the
+// 10 s wait is hidden and the user can't trip the cooldown. (indexOf, so it also matches an ingress prefix.)
+document.addEventListener('htmx:beforeRequest', function(e) {
+  var path = (e.detail.pathInfo || {}).requestPath || '';
+  if (path.indexOf('api/command/') !== -1) {
+    if (sending || isBusy()) { e.preventDefault(); return; }   // a command is already in progress — block
+    sending = true; sendingSince = Date.now();
+    busySlot = slotOf((path.split('api/command/')[1] || '').replace(/\/$/, ''));
+    showSpin(busySlot, true);
+    tick(); return;
+  }
+  // Hold off the body's 30 s auto-refresh while a command is in flight (don't detach the in-flight button).
+  if (sending && path.indexOf('api/overview-hero') !== -1) e.preventDefault();
+});
+
+document.addEventListener('htmx:afterRequest', function(e) {
+  var path = (e.detail.pathInfo || {}).requestPath || '';
+  if (path.indexOf('api/command/') === -1) return;
+  sending = false;                                   // the HTTP request finished (cloud accepted / refused)
+  var name = (path.split('api/command/')[1] || '').replace(/\/$/, '');
+  var res = document.getElementById('hero-cmd-result');
+  var accepted = res && res.querySelector('[data-accepted]');
+  if (e.detail.successful && res && (accepted || !res.querySelector('[data-warn]'))) {
+    if (!accepted) res.innerHTML = '';                // retain the unconfirmed acceptance notice
+    // Start the hidden 10 s floor + (movement only) the real-confirm wait. The ⏳ + red stay until both end.
+    busySlot = slotOf(name); busyUntil = Date.now() + BUSY_MS; busyStart = Date.now();
+    pendingExpect = CONFIRM[name] || null;
+    // Re-poll the car (the backend boosts it) and refetch the body as the real state lands.
+    [1500, 4000, 8000, 14000, 22000, 31000].forEach(function (ms) { setTimeout(refreshHero, ms); });
+  } else if (res && res.querySelector('[data-warn]')) {
+    // Driving-blocked / car-timeout (a cooldown rejection can't reach here — those are blocked client-side):
+    // not in progress → drop the ⏳ and keep the notice up to be read.
+    showSpin(busySlot, false); busySlot = null;
+    keepNotice();
+  }
+  tick();
+});
+
+// The charging animation replaces the still car picture once loaded; an empty card while it is composed reads as broken.
+// Asked for once the still one has come or failed: with no package on disk, that first request alone downloads it.
+function showLivePicture() {
+  var img = document.querySelector('#hero-body img[data-live]');
+  if (!img) return;
+  function swap() {
+    var live = new Image();
+    live.src = img.dataset.live;
+    function show() {                                     // also undoes a failed still picture's onerror
+      img.src = live.src; img.style.display = ''; img.nextElementSibling.style.display = '';
+    }
+    if (live.complete) { show(); return; }                // loaded before on this page: no still frame in between
+    live.onload = show;
+  }
+  if (img.complete) swap(); else img.decode().then(swap, swap);
+}
+showLivePicture();
+
+// Re-apply the ⏳ + pill right after the body refetches (the swap recreated the buttons).
+document.addEventListener('htmx:afterSwap', function(e) {
+  if (e.detail.target && e.detail.target.id === 'hero-body') { tick(); showLivePicture(); }
+});
+</script>
+{% endblock %}

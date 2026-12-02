@@ -1,0 +1,460 @@
+{% import 'partials/_icons.html' as ico %}
+{% if api_v2_command_css %}<style>{{ api_v2_command_css|safe }}</style>{% endif %}
+{% set locked   = status.is_locked      if status and status.is_locked      is not none else none %}
+{% set trunk    = status.trunk_open     if status and status.trunk_open     is not none else none %}
+{% set wins     = status.windows_open   if status and status.windows_open   is not none else none %}
+{% set shade_pct = status.sunshade_pct if status else none %}
+{% set shade    = ((shade_pct or 0) != 0) if status else none %}
+{% set charging = status.charging       if status else none %}
+{% set plugged  = status.cable_connected if status and status.cable_connected is not none else none %}
+{% set clim_cool    = status.climate_cooling if status and status.climate_cooling is not none else none %}
+{% set clim_heat    = status.climate_heating if status and status.climate_heating is not none else none %}
+{% set clim_defrost = status.climate_defrost if status and status.climate_defrost is not none else none %}
+{% set clim_on      = status.climate_on      if status and status.climate_on      is not none else none %}
+{% set clim_vent    = status.climate_venting if status and status.climate_venting  is not none else none %}
+{% set clim_recirc  = status.recirculation  if status and status.recirculation    is not none else none %}
+{% set clim_mode    = status.climate_mode   if status and status.climate_mode     is not none else none %}
+{% set drv = (status and is_driving(status)) | default(false, true) %}{# car moving → drive-locked controls #}
+
+{# Climate Temp/Fan/Recirc editability — empirically validated on-car (2026-06-21). The tiles ALWAYS
+   show the current value; these flags only decide whether the control can be moved:
+     • temp   → editable whenever A/C is ON and NOT defrosting (AUTO + the 3 manual modes).
+     • fan/recirc → honored by the car ONLY in the 3 MANUAL modes (cool=1 / heat=3 / vent=4).
+       In AUTO (mode 0) the car self-manages them and ignores manual sets; OFF & Sbrina = locked. #}
+{% set clim_temp_ed   = (clim_on and not clim_defrost) %}
+{% set clim_fan_ed    = (clim_on and not clim_defrost and clim_mode in [1, 3, 4]) %}
+{% set clim_recirc_ed = clim_fan_ed %}
+
+{# Cool / Heat tiles light from the MODE SELECTOR (3713=1/3) — same basis as the sliders' editability
+   and as A/C AUTO (mode 0) / Ventilazione (mode 4). The old "actively cooling/heating" signals
+   (2669/2681) drop to 0 when the compressor idles, so the tile went dark while the mode was still ON
+   → sliders active but no tile lit (reported on-car 2026-06-21). Defrost excluded so it can't co-light. #}
+{% set clim_cool = (clim_on and clim_mode == 1 and not clim_defrost) %}
+{% set clim_heat = (clim_on and clim_mode == 3 and not clim_defrost) %}
+
+{# tone = temperature semantics: cool/AC → blue (cold), heat/defrost → orange (hot), vent → teal
+   (air only, no temperature). Kept SEPARATE from the safety palette (green/amber/red). #}
+{% macro climate_tile(cmd, label, icon, on, tone='cool', editable=true) %}
+{% set c = 'orange' if tone == 'heat' else ('teal' if tone == 'vent' else 'blue') %}
+<div class="rounded-lg border p-3 flex flex-col items-center gap-2 text-center h-full
+  {% if on %}border-{{c}}-400/40 bg-{{c}}-400/5{% else %}border-slate-700 bg-slate-800/40{% endif %}">
+  <span class="h-7 flex items-center {% if on %}text-{{c}}-400{% elif on is none %}text-slate-600{% else %}text-slate-400{% endif %}">{{ icon|safe }}</span>
+  <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ label }}</span>
+  <span class="text-[11px] font-bold px-2 py-0.5 rounded-full
+    {% if on %}text-{{c}}-400 bg-{{c}}-400/10 border border-{{c}}-400/30
+    {% elif on is none %}text-slate-600 border border-slate-700
+    {% else %}text-slate-400 bg-slate-700 border border-slate-600{% endif %}">
+    {% if on %}{{ t('climate_on_state') }}{% elif on is none %}{{ t('unknown') }}{% else %}{{ t('climate_off_state') }}{% endif %}
+  </span>
+  <div class="mt-auto w-full flex flex-col items-center gap-1">
+    {% if editable %}
+    <button
+      hx-post="api/command/{{ cmd }}"
+      hx-target="#result-{{ cmd }}"
+      hx-swap="innerHTML"
+      hx-indicator="#spin-{{ cmd }}"
+      onclick="document.getElementById('result-{{ cmd }}').innerHTML=''"
+      class="w-full px-2 py-1.5 rounded-md text-xs font-medium text-white border active:scale-95 transition-all cursor-pointer
+        {% if on %}border-slate-600 hover:bg-slate-600{% else %}border-{{c}}-500/40 hover:bg-{{c}}-500/20{% endif %}">
+      {% if on %}{{ t('btn_off') }}{% else %}{{ t('btn_on') }}{% endif %}
+    </button>
+    {% else %}
+    {# Read-only: value stays visible via the state badge above; the action is locked for this climate state. #}
+    <button type="button" disabled
+      class="w-full px-2 py-1.5 rounded-md text-xs font-medium text-slate-500 border border-slate-700 bg-slate-800/40 cursor-not-allowed opacity-60">
+      {% if on %}{{ t('btn_off') }}{% else %}{{ t('btn_on') }}{% endif %}
+    </button>
+    {% endif %}
+    <div class="flex items-center gap-1 min-h-[16px]">
+      <span id="spin-{{ cmd }}" class="htmx-indicator text-brand text-xs">⏳</span>
+      <span id="result-{{ cmd }}" class="text-[11px]"></span>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+{# Momentary-action tile: a vertical tile (icon-on-top / label / button / result) matching the
+   climate & vehicle tiles. No on/off state — a single action button (btn_label). For Find Car /
+   Preheat. `icon` is pre-rendered SVG (passed from the call site so it can use the
+   imported `ico` namespace). #}
+{% macro action_tile(cmd, icon, label, btn_label, confirm="") %}
+<div class="rounded-lg border border-slate-700 bg-slate-800/40 p-3 flex flex-col items-center gap-2 text-center h-full">
+  <span class="h-7 flex items-center text-slate-300">{{ icon|safe }}</span>
+  <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ label }}</span>
+  <div class="mt-auto w-full flex flex-col items-center gap-1">
+    <button
+      hx-post="api/command/{{ cmd }}"
+      hx-target="#result-{{ cmd }}"
+      hx-swap="innerHTML"
+      hx-indicator="#spin-{{ cmd }}"
+      {% if confirm %}hx-confirm="{{ confirm }}"{% endif %}
+      onclick="document.getElementById('result-{{ cmd }}').innerHTML=''"
+      class="w-full px-2 py-1.5 rounded-md text-xs font-medium text-white border border-slate-600
+             hover:bg-slate-600 hover:border-brand/50 active:scale-95 transition-all cursor-pointer">
+      {{ btn_label }}
+    </button>
+    <div class="flex items-center gap-1 min-h-[16px]">
+      <span id="spin-{{ cmd }}" class="htmx-indicator text-brand text-xs">⏳</span>
+      <span id="result-{{ cmd }}" class="text-[11px]"></span>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+{# Single toggle button for a control tile. Shows the "open" action (btn_open + its
+   command) when show_open is true, otherwise the "close" action — keeping the current
+   command names. One button only, like the climate tiles. #}
+{% macro toggle_btn(show_open, cmd_open, cmd_close, confirm_open="", confirm_close="", suppress_confirm=false) %}
+{% if show_open %}{% set cmd = cmd_open %}{% set label = t('btn_open') %}{% set confirm = confirm_open %}
+{% else %}{% set cmd = cmd_close %}{% set label = t('btn_close') %}{% set confirm = confirm_close %}{% endif %}
+<button
+  hx-post="api/command/{{ cmd }}"
+  hx-target="#result-{{ cmd }}"
+  hx-swap="innerHTML"
+  hx-indicator="#spin-{{ cmd }}"
+  {# Skip the "are you sure?" prompt when driving — the command is blocked anyway, so go
+     straight to the "vehicle in motion" notice instead of asking then refusing. #}
+  {% if confirm and not suppress_confirm %}hx-confirm="{{ confirm }}"{% endif %}
+  onclick="document.getElementById('result-{{ cmd }}').innerHTML=''"
+  class="w-full px-2 py-1.5 rounded-md text-xs font-medium text-white border border-slate-600
+         hover:bg-slate-600 hover:border-brand/50 active:scale-95 transition-all cursor-pointer">
+  {{ label }}
+</button>
+<div class="flex items-center justify-center gap-1 min-h-[16px]">
+  <span id="spin-{{ cmd }}" class="htmx-indicator text-brand text-xs">⏳</span>
+  <span id="result-{{ cmd }}" class="text-[11px]"></span>
+</div>
+{% endmacro %}
+
+
+{# Comfort icons — real Material Design Icons: car seat heater/cooler, steering wheel, mirror #}
+{% macro comfort_icon(kind) %}
+<svg class="w-7 h-7" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+{% if kind == 'seat_heat' %}<path d="M5 18C5 18 2 10 2 6S4 2 4 2H5C5 2 6 2 6 3S5 4 5 6 8 10 8 13 5 18 5 18M15 17C16.1 17 17 17.9 17 19V20C17 21.1 16.1 22 15 22H9C7 22 6 20.2 6 20.2C5.8 20 5.7 19.6 6 19.4C6 19.4 9 16.9 10 16.9H15M13.7 3.4L12.3 6.8L13.7 10.2L11.7 15L10 13.6L11.4 10.2L10 6.8L12 2L13.7 3.4M17.9 3.4L16.5 6.8L17.9 10.2L15.9 15L14.2 13.6L15.6 10.2L14.2 6.8L16.2 2L17.9 3.4M22 3.4L20.6 6.8L22 10.2L20 15L18.3 13.6L19.7 10.2L18.3 6.8L20.3 2L22 3.4"/>
+{% elif kind == 'seat_vent' %}<path d="M20.8 10.2L19.4 10.6L18.2 9.9V8.2L19.4 7.5L20.8 7.9L21.1 6.8L20 6.5L20.3 5.4L19.2 5.1L18.8 6.5L17.6 7.2L16.1 6.3V5L17.1 4L16.3 3.2L15.5 4L14.7 3.2L13.9 4L14.9 5V6.3L13.4 7.2L12.2 6.5L11.9 5.1L10.8 5.4L11.1 6.5L10 6.7L10.3 7.8L11.7 7.4L12.9 8.1V9.8L11.7 10.5L10.3 10.1L10 11.4L11.1 11.7L10.8 12.7L11.9 13L12.3 11.6L13.5 10.9L15 11.8V13.1L14 14.1L14.8 14.9L15.6 14.1L16.4 14.9L17.2 14.1L16.2 13.1V11.8L17.7 10.9L18.9 11.6L19.3 13L20.4 12.7L20 11.6L21.1 11.3L20.8 10.2M14 8.2L15.5 7.3L17 8.2V9.9L15.5 10.8L14 9.9V8.2M5 18C5 18 2 10 2 6S4 2 4 2H5C5 2 6 2 6 3S5 4 5 6 8 10 8 13 5 18 5 18M15 17C16.1 17 17 17.9 17 19V20C17 21.1 16.1 22 15 22H9C7 22 6 20.2 6 20.2C5.8 20 5.7 19.6 6 19.4C6 19.4 9 16.9 10 16.9H15Z"/>
+{% elif kind == 'steering' %}<path d="M13,19.92C14.8,19.7 16.35,18.95 17.65,17.65C18.95,16.35 19.7,14.8 19.92,13H16.92C16.7,14 16.24,14.84 15.54,15.54C14.84,16.24 14,16.7 13,16.92V19.92M10,8H14L17,11H19.92C19.67,9.05 18.79,7.38 17.27,6C15.76,4.66 14,4 12,4C10,4 8.24,4.66 6.73,6C5.21,7.38 4.33,9.05 4.08,11H7L10,8M11,19.92V16.92C10,16.7 9.16,16.24 8.46,15.54C7.76,14.84 7.3,14 7.08,13H4.08C4.3,14.77 5.05,16.3 6.35,17.6C7.65,18.9 9.2,19.67 11,19.92M12,2C14.75,2 17.1,3 19.05,4.95C21,6.9 22,9.25 22,12C22,14.75 21,17.1 19.05,19.05C17.1,21 14.75,22 12,22C9.25,22 6.9,21 4.95,19.05C3,17.1 2,14.75 2,12C2,9.25 3,6.9 4.95,4.95C6.9,3 9.25,2 12,2Z"/>
+{% elif kind == 'header' %}<path d="M7 18C7 18 4 10 4 6S6 2 6 2H7C7 2 8 2 8 3S7 4 7 6 10 10 10 13 7 18 7 18M12 17C11 17 8 19.5 8 19.5C7.7 19.7 7.8 20 8 20.3C8 20.3 9 22.1 11 22.1H17C18.1 22.1 19 21.2 19 20.1V19.1C19 18 18.1 17.1 17 17.1H12Z"/>
+{% else %}<path d="M8.29 10.28L11.53 7.03L12.59 8.09L9.35 11.34L8.29 10.28M8.7 14.61L14.36 8.95L15.42 10L9.76 15.67L8.7 14.61M18 3V21H6V3H18M20 1H4V23H20V1Z"/>
+{% endif %}
+</svg>
+{% endmacro %}
+
+
+{# Which car this grid draws: the picker moves the whole interface, and a page left open on another car
+   gets this car's grid at its next refetch (the steering slider's hold in commands.html asks). #}
+<div id="cmd-grid" data-vin="{{ vin or '' }}" class="flex flex-col lg:flex-row gap-4 lg:items-start">
+  <!-- LEFT column: main control panels (Vehicle + Climate) -->
+  <div class="flex flex-col gap-4 flex-1 min-w-0">
+
+  <!-- Vehicle controls — climate-style tiles -->
+  <div class="card">
+    <div class="flex items-center gap-2 mb-3">
+      <span class="text-slate-300">{{ ico.mdi('car') }}</span>
+      <span class="font-semibold text-white">{{ t('vehicle_section') }}</span>
+    </div>
+    {# Every control in this card (lock / trunk / windows / sunshade) is locked out by the
+       car while moving — so flag it up front while driving. Climate & comfort cards are
+       separate and unaffected. Pressing anyway still shows the per-control notice. #}
+    {% if status and is_driving(status) %}
+    <div class="mb-3 flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium"
+         style="background:#f59e0b14;border:1px solid #f59e0b44;color:#fbbf24">
+      <span>🚗</span><span>{{ t('vehicle_driving_locked') }}</span>
+    </div>
+    {% endif %}
+    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
+
+      <!-- Lock -->
+      <div class="rounded-lg border p-3 flex flex-col items-center gap-2 text-center h-full
+        {% if locked %}border-green-400/40 bg-green-400/5
+        {% elif locked is none %}border-slate-700 bg-slate-800/40
+        {% else %}border-red-400/40 bg-red-400/5{% endif %}">
+        <span class="h-7 flex items-center {% if locked %}text-green-400{% elif locked is none %}text-slate-600{% else %}text-red-400{% endif %}">{{ ico.mdi('shield-car') }}</span>
+        <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ t('vehicle_lock') }}</span>
+        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full
+          {% if locked %}text-green-400 bg-green-400/10 border border-green-400/30
+          {% elif locked is none %}text-slate-600 border border-slate-700
+          {% else %}text-red-400 bg-red-400/10 border border-red-400/30{% endif %}">
+          {% if locked is none %}{{ t('unknown') }}{% elif locked %}{{ t('locked') }}{% else %}{{ t('unlocked') }}{% endif %}
+        </span>
+        <div class="mt-auto w-full">{{ toggle_btn(locked, "unlock", "lock", t('unlock_confirm'), t('lock_confirm'), drv) }}</div>
+      </div>
+
+      <!-- Trunk -->
+      <div class="rounded-lg border p-3 flex flex-col items-center gap-2 text-center h-full
+        {% if trunk %}border-red-400/40 bg-red-400/5{% else %}border-slate-700 bg-slate-800/40{% endif %}">
+        <span class="h-7 flex items-center {% if trunk %}text-red-400{% elif trunk is none %}text-slate-600{% else %}text-slate-400{% endif %}">{{ ico.mdi('car-back') }}</span>
+        <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ t('trunk') }}</span>
+        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full
+          {% if trunk %}text-red-400 bg-red-400/10 border border-red-400/30
+          {% elif trunk is none %}text-slate-600 border border-slate-700
+          {% else %}text-slate-400 bg-slate-700 border border-slate-600{% endif %}">
+          {% if trunk is none %}{{ t('unknown') }}{% elif trunk %}{{ t('trunk_open_state') }}{% else %}{{ t('trunk_closed_state') }}{% endif %}
+        </span>
+        <div class="mt-auto w-full">{{ toggle_btn(not trunk, "open_trunk", "close_trunk", t('open_trunk_confirm'), t('close_trunk_confirm'), drv) }}</div>
+      </div>
+
+      <!-- Windows -->
+      <div class="rounded-lg border p-3 flex flex-col items-center gap-2 text-center h-full
+        {% if wins %}border-amber-400/40 bg-amber-400/5{% else %}border-slate-700 bg-slate-800/40{% endif %}">
+        <span class="h-7 flex items-center {% if wins %}text-amber-400{% elif wins is none %}text-slate-600{% else %}text-slate-400{% endif %}">{{ ico.mdi('car-side') }}</span>
+        <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ t('windows') }}</span>
+        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full
+          {% if wins %}text-amber-400 bg-amber-400/10 border border-amber-400/30
+          {% elif wins is none %}text-slate-600 border border-slate-700
+          {% else %}text-slate-400 bg-slate-700 border border-slate-600{% endif %}">
+          {% if wins is none %}{{ t('unknown') }}{% elif wins %}{{ t('wins_open_state') }}{% else %}{{ t('wins_closed_state') }}{% endif %}
+        </span>
+        <div class="mt-auto w-full space-y-1.5">
+          {{ toggle_btn(not wins, "open_windows", "close_windows", t('open_wins_confirm'), t('close_wins_confirm'), drv) }}
+          {# Position slider — snaps to the stops this car actually actuates (B10 = 4 discrete; T03
+             continuous). Shows the last commanded %, EXCEPT when the windows are reported CLOSED
+             (wins=False) → forced to 0, so the slider can't sit at a stale % that contradicts the
+             "Closed" badge (e.g. opened via the slider, then closed by toggle / the official app /
+             physically — which never updated the last-commanded value). All four windows together. #}
+          <div data-post="api/windows" class="space-y-1.5">
+          <input type="range" min="0" max="{{ (wins_stops | default([0,100])) | length - 1 }}" step="1"
+                 value="{{ 0 if (wins is not none and not wins) else (wins_idx | default(0)) }}"
+                 {% if drv %}disabled{% endif %}
+                 class="w-full cursor-pointer accent-amber-400 disabled:opacity-40"
+                 oninput="winsLbl(this.value)" onchange="winsSet(this.value, this)">
+          <div class="flex items-center justify-between text-[9px] text-slate-500 px-0.5">
+            {% if (wins_stops | default([])) | length <= 6 %}{% for s in wins_stops %}<span>{{ t('wins_closed_state') if s == 0 else (s ~ '%') }}</span>{% endfor %}
+            {% else %}<span>{{ t('wins_closed_state') }}</span><span>100%</span>{% endif %}
+          </div>
+          <div class="text-[10px] text-slate-400"><span id="wins-pct">{{ (0 if (wins is not none and not wins) else (wins_pct | default(0))) ~ '%' }}</span> <span id="wins-res" class="text-emerald-400"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sunshade -->
+      <div class="rounded-lg border p-3 flex flex-col items-center gap-2 text-center h-full
+        {% if shade %}border-brand/40 bg-brand/5{% else %}border-slate-700 bg-slate-800/40{% endif %}"
+        data-shade-pct="{{ shade_pct if shade_pct is not none else '' }}">
+        <span class="h-7 flex items-center {% if shade %}text-brand{% elif shade is none %}text-slate-600{% else %}text-slate-400{% endif %}">{{ ico.mdi('car-convertible') }}</span>
+        <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ t('sunshade') }}</span>
+        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full
+          {% if shade %}text-brand bg-brand/10 border border-brand/30
+          {% elif shade is none %}text-slate-600 border border-slate-700
+          {% else %}text-slate-400 bg-slate-700 border border-slate-600{% endif %}">
+          {% if shade is none %}{{ t('unknown') }}{% elif shade %}● {{ t('shade_open_state') }}{% else %}○ {{ t('shade_closed_state') }}{% endif %}
+        </span>
+        <div class="mt-auto w-full space-y-1.5">
+          {# Cmd 240 only opens fully or closes: a sunshade stopped part-way offers both. #}
+          {% if shade and shade_pct < 100 %}
+          <div class="grid grid-cols-2 gap-1.5">
+            <div class="space-y-1.5">{{ toggle_btn(true, "open_sunshade", "close_sunshade", t('open_shade_confirm'), t('close_shade_confirm'), drv) }}</div>
+            <div class="space-y-1.5">{{ toggle_btn(false, "open_sunshade", "close_sunshade", t('open_shade_confirm'), t('close_shade_confirm'), drv) }}</div>
+          </div>
+          {% else %}
+          {{ toggle_btn(not shade, "open_sunshade", "close_sunshade", t('open_shade_confirm'), t('close_shade_confirm'), drv) }}
+          {% endif %}
+          {% if shade_pct is not none %}
+          {# Drawn like the windows' slider track, no thumb: the car takes no position, so this only shows one. #}
+          <div class="h-[22px] pb-1.5 flex items-center" aria-hidden="true" data-shade-bar>
+            <div class="w-full h-2 rounded-full border border-[#858585] bg-[#3b3b3b] overflow-hidden">
+              <div class="h-full bg-amber-400" style="width: {{ shade_pct }}%"></div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between text-[9px] text-slate-500 px-0.5"><span>○ {{ t('shade_closed_state') }}</span><span>100%</span></div>
+          <div class="text-[10px] text-slate-400">{{ shade_pct }}%</div>
+          {% endif %}
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Climate — 4 toggle, off via ac_switch -->
+  <div class="card">
+    <div class="flex items-center justify-between mb-3">
+      <div class="flex items-center gap-2">
+        <span class="text-blue-400">{{ ico.mdi('snowflake') }}</span>
+        <span class="font-semibold text-white">{{ t('climate') }}</span>
+      </div>
+      {% if status and (status.inside_temp or status.climate_target_temp) %}
+      <span class="text-xs text-slate-400">
+        {% if status.inside_temp %}{{ status.inside_temp | temp(0) }}{% endif %}
+        {% if status.climate_target_temp %} → {{ status.climate_target_temp | temp(0) }} {{ t('target_short') }}{% endif %}
+      </span>
+      {% endif %}
+    </div>
+    {% if ac_off_shown %}
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      {{ climate_tile("ac_on",              t('clim_ac'),      ico.mdi('air-conditioner'),   (clim_on and clim_mode == 0 and not clim_defrost)) }}
+      {{ climate_tile("quick_cool",         t('clim_cool'),    ico.mdi('snowflake'),         clim_cool) }}
+      {{ climate_tile("quick_heat",         t('clim_heat'),    ico.mdi('heat-wave'),         clim_heat, tone='heat') }}
+      {{ climate_tile("quick_vent",         t('clim_vent'),    ico.mdi('fan'),               clim_vent, tone='vent') }}
+      {{ climate_tile("windshield_defrost", t('clim_defrost'), ico.mdi('car-defrost-front'), clim_defrost, tone='heat') }}
+      {{ climate_tile("recirc_toggle",      t('recirculation'),ico.mdi('air-conditioner'),   clim_recirc, tone='vent', editable=clim_recirc_ed) }}
+      {% if is_t03 %}
+      {# Explicit A/C-OFF — T03 ONLY. A plain action (not a toggle tile) so it fires regardless of the
+         reported climate_on: on the T03 that signal (1938) stays false even with the A/C on (#67), so
+         the toggle tiles can never turn it off. B10/C10/B05 keep their toggle tiles unchanged and never
+         see this button. Payload chosen in command_client.ac_off (T03 → api.ac_off). #}
+      {{ action_tile("ac_off", ico.mdi('air-conditioner'), t('clim_off'), t('clim_off_btn')) }}
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      {{ climate_tile("quick_cool",         t('clim_cool'),    ico.mdi('snowflake'),         clim_cool) }}
+      {{ climate_tile("quick_heat",         t('clim_heat'),    ico.mdi('heat-wave'),         clim_heat, tone='heat') }}
+      {{ climate_tile("quick_vent",         t('clim_vent'),    ico.mdi('fan'),               clim_vent, tone='vent') }}
+      {{ climate_tile("windshield_defrost", t('clim_defrost'), ico.mdi('car-defrost-front'), clim_defrost, tone='heat') }}
+      {{ climate_tile("recirc_toggle",      t('recirculation'),ico.mdi('air-conditioner'),   clim_recirc, tone='vent', editable=clim_recirc_ed) }}
+      {% if is_t03 %}
+      {# Explicit A/C-OFF — T03 ONLY. A plain action (not a toggle tile) so it fires regardless of the
+         reported climate_on: on the T03 that signal (1938) stays false even with the A/C on (#67), so
+         the toggle tiles can never turn it off. B10/C10/B05 keep their toggle tiles unchanged and never
+         see this button. Payload chosen in command_client.ac_off (T03 → api.ac_off). #}
+      {{ action_tile("ac_off", ico.mdi('air-conditioner'), t('clim_off'), t('clim_off_btn')) }}
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {# Temperature + fan SLIDERS — slider-tiles (same component as the Windows slider tile), INSIDE
+       this same Climate card. onchange fires on release (no spam); oninput updates the live label. #}
+    {% set _ctemp = (status.climate_target_temp|int) if (status and status.climate_target_temp) else 22 %}
+    {% set _cfan  = (status.fan_level|int) if (status and status.fan_level) else 1 %}
+    <div class="grid grid-cols-2 gap-2 mt-2">
+      {# Temperature slider-tile — value always shown; editable only when A/C on & not defrosting (clim_temp_ed) #}
+      <div class="rounded-lg border border-slate-700 bg-slate-800/40 p-3 flex flex-col items-center gap-2 text-center h-full{% if not clim_temp_ed %} opacity-60{% endif %}">
+        <span class="h-7 flex items-center text-blue-400">{{ ico.mdi('thermometer') }}</span>
+        <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ t('clim_temp') }}</span>
+        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full text-blue-400 bg-blue-400/10 border border-blue-400/30"><span id="clim-temp-val">{{ _ctemp }}</span>°</span>
+        <div class="mt-auto w-full space-y-1">
+          <input type="range" min="18" max="32" step="1" value="{{ _ctemp }}" name="temp" id="clim-temp-slider"
+                 class="w-full {% if clim_temp_ed %}cursor-pointer accent-blue-400{% else %}cursor-not-allowed accent-slate-600{% endif %}"
+                 {% if clim_temp_ed %}hx-post="api/climate-temp" hx-trigger="change" hx-target="#clim-temp-res" hx-swap="innerHTML"
+                 oninput="document.getElementById('clim-temp-val').textContent=this.value"{% else %}disabled{% endif %}>
+          <div class="flex justify-between text-[9px] text-slate-500 px-0.5"><span>18°</span><span>32°</span></div>
+          <div id="clim-temp-res" class="text-[11px] text-emerald-400 min-h-[16px]"></div>
+        </div>
+      </div>
+      {# Fan slider-tile — value always shown; editable only in the 3 manual modes (clim_fan_ed) #}
+      <div class="rounded-lg border border-slate-700 bg-slate-800/40 p-3 flex flex-col items-center gap-2 text-center h-full{% if not clim_fan_ed %} opacity-60{% endif %}">
+        <span class="h-7 flex items-center text-teal-400">{{ ico.mdi('fan') }}</span>
+        <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ t('fan_level') }}</span>
+        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full text-teal-400 bg-teal-400/10 border border-teal-400/30"><span id="clim-fan-val">{{ _cfan }}</span> / {{ fan_top }}</span>
+        <div class="mt-auto w-full space-y-1">
+          <input type="range" min="1" max="{{ fan_top }}" step="1" value="{{ _cfan }}" name="level" id="clim-fan-slider"
+                 class="w-full {% if clim_fan_ed %}cursor-pointer accent-teal-400{% else %}cursor-not-allowed accent-slate-600{% endif %}"
+                 {% if clim_fan_ed %}hx-post="api/climate-fan" hx-trigger="change" hx-target="#clim-fan-res" hx-swap="innerHTML"
+                 oninput="document.getElementById('clim-fan-val').textContent=this.value"{% else %}disabled{% endif %}>
+          <div class="flex justify-between text-[9px] text-slate-500 px-0.5"><span>1</span><span>{{ fan_top }}</span></div>
+          <div id="clim-fan-res" class="text-[11px] text-emerald-400 min-h-[16px]"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  </div>{# /LEFT column #}
+
+  <!-- RIGHT column: Comfort sensors + quick actions -->
+  <div class="flex flex-col gap-4 flex-1 min-w-0">
+  {% if comfort %}
+  <!-- Comfort — read-only state sensors -->
+  <aside class="card w-full">
+    <div class="flex items-center gap-2 mb-3">
+      <span class="text-slate-300">{{ comfort_icon('header') }}</span>
+      <span class="font-semibold text-white">{{ t('comfort_section') }}</span>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      {% for c in comfort %}
+      <div class="rounded-lg border p-3 flex flex-col items-center gap-2 text-center h-full
+        {% if c.on and c.accent == 'vent' %}border-blue-400/40 bg-blue-400/5
+        {% elif c.on %}border-orange-400/40 bg-orange-400/5
+        {% else %}border-slate-700 bg-slate-800/40{% endif %}">
+        <span class="h-7 flex items-center {% if not c.on %}text-slate-500{% elif c.accent == 'vent' %}text-blue-400{% else %}text-orange-400{% endif %}">{{ comfort_icon(c.icon) }}</span>
+        <span class="text-xs font-medium text-slate-200 min-h-[2rem] flex items-center justify-center leading-tight">{{ t(c.label_key) }}</span>
+        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full
+          {% if c.on and c.accent == 'vent' %}text-blue-400 bg-blue-400/10 border border-blue-400/30
+          {% elif c.on %}text-orange-400 bg-orange-400/10 border border-orange-400/30
+          {% else %}text-slate-400 bg-slate-700 border border-slate-600{% endif %}">
+          {% if c.on %}{{ t('climate_on_state') }}{% if c.value > 1 and c.control != 'toggle' %} · {{ c.value }}{% endif %}{% else %}{{ t('climate_off_state') }}{% endif %}
+        </span>
+        {# Under the badge, not under the slider: the note tells what the car reports, as the badge does. #}
+        {% if c.remote %}<div class="text-[10px] text-slate-400 leading-tight">{{ t('comfort_steering_heat_remote') }}</div>{% endif %}
+        {% if c.control == 'slider' %}
+        <div class="w-full mt-auto" data-post="api/seat/{{ c.func }}/{{ c.position }}">
+          <div class="seat-pills" role="group" aria-label="{{ t(c.label_key) }}">
+            {% for lvl, lbl in [(0, t('seat_off')), (1, 'I'), (2, 'II'), (3, 'III')] %}
+            {% set is_cur = (c.value == lvl) %}
+            <button type="button"
+                    hx-post="api/seat/{{ c.func }}/{{ c.position }}"
+                    hx-vals='{"level": "{{ lvl }}"}'
+                    hx-target="#sr-{{ c.func }}-{{ c.position }}"
+                    hx-swap="innerHTML"
+                    onclick="var g=this.closest('.seat-pills');g.querySelectorAll('button').forEach(function(b){b.classList.remove('active-off','active-heat','active-vent');});this.classList.add({{ "'active-off'" if lvl == 0 else ("'active-vent'" if c.accent == 'vent' else "'active-heat'") }});"
+                    class="seat-pill {% if is_cur %}{% if lvl == 0 %}active-off{% elif c.accent == 'vent' %}active-vent{% else %}active-heat{% endif %}{% endif %}">
+              {{ lbl }}
+            </button>
+            {% endfor %}
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1 min-h-[14px]"><span id="sr-{{ c.func }}-{{ c.position }}" class="text-emerald-400"></span></div>
+        </div>
+        {% elif c.control == 'steering' %}
+        {# The seat slider's twin, but it posts the existing on/off commands: the position picks which.
+           1 is shown when the car reports it and never chosen (steerLevel in commands.html). No id, like
+           the seats': htmx refocuses a same-id element after each swap, and focus holds off the 30 s refresh. #}
+        <div class="w-full mt-auto">
+          {# hx-sync: a change while this slider's own command is still out is dropped. Queued (htmx's default)
+             it would go out once the answer is in — as a repeat of the command after an error, when the page
+             has no busy floor to refuse it.
+             The endpoint follows the thumb only when a move of the thumb (a change event) sends the request:
+             the layout's "Try again" replays a failed request from this element without one, and by then the
+             thumb is back on the car's level. #}
+          <input type="range" min="0" max="2" step="1" value="{{ c.value }}" aria-label="{{ t(c.label_key) }}"
+                 hx-post="api/command/{{ c.cmd_on }}" hx-trigger="change" hx-sync="this:drop"
+                 hx-on::config-request="if (event.detail.triggeringEvent && this.value == 0) event.detail.path = 'api/command/{{ c.cmd_off }}'"
+                 hx-target="#tg-{{ c.skey }}" hx-swap="innerHTML"
+                 class="w-full cursor-pointer accent-orange-400"
+                 oninput="steerLevel(this)">
+          <div class="flex items-center justify-between text-[9px] text-slate-500 px-0.5"><span>{{ t('lvl_off') }}</span><span{% if c.value != 1 %} class="opacity-40"{% endif %}>1</span><span>2</span></div>
+          <div class="text-[10px] text-slate-400 mt-0.5 min-h-[14px] leading-tight"><span id="sm-{{ c.skey }}">{{ t('lvl_off') if c.value == 0 else (t('lvl_abbr') ~ ' ' ~ c.value) }}</span> <span id="spin-{{ c.skey }}" class="htmx-indicator text-brand text-xs">⏳</span><span id="tg-{{ c.skey }}" class="text-emerald-400"></span></div>
+        </div>
+        {% elif c.control == 'toggle' %}
+        <form class="w-full mt-auto" hx-post="api/command/{{ c.cmd_off if c.on else c.cmd_on }}"
+              hx-target="#tg-{{ c.skey }}" hx-swap="innerHTML"
+              onsubmit="document.getElementById('tg-{{ c.skey }}').innerHTML=''">
+          <button type="submit" class="w-full px-2 py-1 rounded-md text-xs font-medium text-white border active:scale-95 transition-all cursor-pointer
+            {% if c.on %}border-slate-600 hover:bg-slate-600{% else %}border-orange-500/40 hover:bg-orange-500/20{% endif %}">
+            {{ t('btn_off') if c.on else t('btn_on') }}
+          </button>
+          <div class="text-[10px] mt-0.5 min-h-[14px] leading-tight"><span id="spin-{{ c.skey }}" class="htmx-indicator text-brand text-xs">⏳</span><span id="tg-{{ c.skey }}" class="text-emerald-400"></span></div>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </aside>
+  {% endif %}
+
+  <!-- Quick actions — compact rows + battery/cable status pills -->
+  <div class="card">
+    <div class="flex items-center gap-2 mb-3">
+      <span class="text-brand">{{ ico.mdi('lightning-bolt') }}</span>
+      <span class="font-semibold text-white">{{ t('quick_actions') }}</span>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      {{ action_tile("find_car",        ico.mdi('bullhorn'),      t('find_car'),           t('btn_find')) }}
+      {{ action_tile("battery_preheat", ico.mdi('radiator'),      t('btn_preheat'),        t('btn_on')) }}
+    </div>
+    <div class="mt-3 flex flex-wrap items-center gap-2">
+      <span id="badge-plug" class="text-sm font-bold px-3 py-1 rounded-full whitespace-nowrap inline-flex items-center gap-1
+        {% if plugged %}text-green-400 bg-green-400/10 border border-green-400/30
+        {% elif plugged is none %}hidden
+        {% else %}text-slate-400 bg-slate-700 border border-slate-600{% endif %}">
+        {% if plugged is not none %}{{ ico.mdi('ev-plug-type2', 'w-4 h-4') }} {% if plugged %}{{ t('cable_connected') }}{% else %}{{ t('cable_not_connected') }}{% endif %}{% endif %}
+      </span>
+      {% if charging is not none %}
+      <span id="badge-battery" class="text-sm font-bold px-3 py-1 rounded-full whitespace-nowrap inline-flex items-center gap-1
+        {% if charging %}text-yellow-400 bg-yellow-400/10 border border-yellow-400/30
+        {% else %}text-slate-400 bg-slate-700 border border-slate-600{% endif %}">
+        {{ ico.mdi('battery-charging' if charging else 'battery', 'w-4 h-4') }} {% if charging %}{{ t('charging') }}{% else %}{{ t('not_charging') }}{% endif %}
+      </span>
+      {% endif %}
+    </div>
+  </div>
+
+  </div>{# /RIGHT column #}
+</div>
