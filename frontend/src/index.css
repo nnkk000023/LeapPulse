@@ -60,22 +60,25 @@
   font-feature-settings: "tnum" 1;
 }
 
-/* Weather-stage ambient animations (background layer only — never data) */
+/* Weather-stage ambient animations (background layer only — never data).
+   Rain uses the approved preview's technique: the repeating-linear-gradient
+   streak pattern itself scrolls via background-position, so the streaks
+   visibly fall. (The previous whole-layer translate + opacity blink moved
+   a rigid sheet and faded it out twice per cycle — it read as static.) */
 @keyframes lp-rain-fall {
-  0% { transform: translate3d(0, -12%, 0); opacity: 0; }
-  12% { opacity: 0.55; }
-  88% { opacity: 0.55; }
-  100% { transform: translate3d(-6%, 112%, 0); opacity: 0; }
+  from { background-position: 0 0; }
+  to { background-position: -14px 42px; }
 }
 @keyframes lp-cloud-drift {
-  0% { transform: translateX(-4%); }
-  100% { transform: translateX(5%); }
+  0% { transform: translateX(-30px); }
+  100% { transform: translateX(40px); }
 }
 @keyframes lp-flash {
-  0%, 91%, 94.5%, 100% { opacity: 0; }
-  92%, 93.5% { opacity: 0.5; }
+  0%, 92%, 96%, 100% { opacity: 0; }
+  94% { opacity: 0.35; }
+  98% { opacity: 0.18; }
 }
-.lp-rain-layer { animation: lp-rain-fall 0.9s linear infinite; }
+.lp-rain-layer { animation: lp-rain-fall 0.55s linear infinite; }
 .lp-cloud-layer { animation: lp-cloud-drift 26s ease-in-out infinite alternate; }
 .lp-flash-layer { animation: lp-flash 7s linear infinite; }
 @media (prefers-reduced-motion: reduce) {

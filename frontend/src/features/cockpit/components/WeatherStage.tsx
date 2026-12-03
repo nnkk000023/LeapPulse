@@ -113,7 +113,7 @@ export function WeatherStage({ vehicle, status, units, positionLabel }: WeatherS
   return (
     <section
       aria-label={t('lp3_stage_label')}
-      className={`relative overflow-hidden rounded-[var(--lp-radius-lg)] shadow-[var(--lp-shadow-stage)] bg-gradient-to-b ${skyClass} min-h-[340px] sm:min-h-[380px] flex flex-col`}
+      className={`relative overflow-hidden rounded-[var(--lp-radius-lg)] shadow-[var(--lp-shadow-stage)] bg-gradient-to-b ${skyClass} min-h-[400px] flex flex-col`}
     >
       {/* ── Weather background layer (atmosphere only) ── */}
       {condition === 'sunny' && (
@@ -180,6 +180,17 @@ export function WeatherStage({ vehicle, status, units, positionLabel }: WeatherS
         onPointerCancel={endDrag}
         onPointerLeave={endDrag}
       >
+        {/* Ground, as in the approved preview: a light road platform
+            ellipse plus a soft contact shadow, so the car sits ON the
+            stage instead of floating over the sky gradient. */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[7%] w-[88%] h-[110px] rounded-[50%] bg-[radial-gradient(ellipse_at_50%_38%,rgba(255,255,255,0.34)_0%,rgba(255,255,255,0.10)_55%,rgba(255,255,255,0)_78%)]"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[10%] w-[72%] h-[64px] rounded-[50%] bg-[radial-gradient(ellipse_at_center,rgba(30,45,66,0.42)_0%,rgba(30,45,66,0.18)_55%,rgba(30,45,66,0)_75%)] blur-[6px]"
+        />
         {!assetFailed ? (
           <LayeredCar2D
             view={carView}
@@ -194,7 +205,7 @@ export function WeatherStage({ vehicle, status, units, positionLabel }: WeatherS
             alt={vehicle?.car_type || ''}
             draggable={false}
             onError={() => setImgFailed(true)}
-            className="max-h-[190px] sm:max-h-[220px] w-auto object-contain pointer-events-none drop-shadow-[0_18px_22px_rgba(15,23,42,0.35)]"
+            className="max-h-[190px] sm:max-h-[220px] w-auto object-contain pointer-events-none drop-shadow-[0_10px_14px_rgba(15,23,42,0.22)]"
             style={{
               transform: `perspective(900px) rotateY(${tilt}deg) scaleX(${mirrored ? -1 : 1})`,
             }}
@@ -202,7 +213,7 @@ export function WeatherStage({ vehicle, status, units, positionLabel }: WeatherS
         ) : (
           <div className="w-[78%] max-w-[430px] pointer-events-none" aria-hidden>
             {/* Stylised C11 silhouette placeholder (no picture available) */}
-            <svg viewBox="0 0 430 150" className="w-full drop-shadow-[0_18px_22px_rgba(15,23,42,0.35)]" style={{ transform: `perspective(900px) rotateY(${tilt}deg) scaleX(${mirrored ? -1 : 1})` }}>
+            <svg viewBox="0 0 430 150" className="w-full drop-shadow-[0_10px_14px_rgba(15,23,42,0.22)]" style={{ transform: `perspective(900px) rotateY(${tilt}deg) scaleX(${mirrored ? -1 : 1})` }}>
               <path d="M18 108 C40 104 58 100 84 88 C110 58 142 40 196 36 C258 32 306 46 344 76 C368 84 396 92 412 100 L414 108 C414 116 406 120 394 120 L372 120 A34 34 0 0 0 306 120 L128 120 A34 34 0 0 0 62 120 L34 120 C24 120 18 116 18 108 Z" fill="rgba(255,255,255,0.92)" />
               <path d="M104 84 C128 58 154 46 198 43 C244 40 282 50 316 74 C300 80 268 84 232 84 Z" fill="rgba(90,120,160,0.55)" />
               <circle cx="95" cy="120" r="21" fill="#1f2937" /><circle cx="95" cy="120" r="10" fill="#d1d5db" />
