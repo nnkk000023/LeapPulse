@@ -1,7 +1,8 @@
-# LeapPulse 2.0 · 零脉
+# LeapPulse 零脉
 
-**LeapPulse 2.0 — Premium Automotive Digital Cockpit（高品质汽车数字座舱）：** 全面重构为 **React 19 + TypeScript + Tailwind CSS v4 + Apache ECharts 5 + Leaflet + PWA** 现代前后端分离架构，采用 **Ceramic Light-First（陶瓷浅色优先）** 统一设计系统、FastAPI `/api/v2/*` JSON 契约与 SSE 实时推送，全面支持中国大陆 (`CN`) 与国际版 (`INTL`) 多车型纯电（BEV）/ 增程（REEV）车辆。
-历史版本详见 [v1.0.0 发布说明](docs/releases/v1.0.0.md)。
+**LeapPulse 零脉 — 零跑车主的用车数据账本：把每一次行程、每一度电、每一升油，记成一本看得懂的账。**
+
+*LeapPulse — a clear, local-first data ledger for Leapmotor owners: every trip, every kWh and every litre, kept in one readable book.*
 
 [![Release](https://img.shields.io/github/v/release/nnkk000023/LeapPulse?label=version)](https://github.com/nnkk000023/LeapPulse/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
@@ -11,64 +12,71 @@
 ![Python](https://img.shields.io/badge/python-3.12+-blue?logo=python&logoColor=white)
 ![ECharts](https://img.shields.io/badge/Apache%20ECharts-5-AA344D)
 
-**面向零跑汽车（C11 / C10 / C16 / C01 / B10 / B05 / T03，纯电 & 增程）的私有化自部署车联网数字座舱**（类似 *TeslaMate*）。支持 **Docker 多阶段构建一键部署** 与 **PWA 手机主屏幕安装**，数据完全保存在本地 SQLite 数据库中。
+LeapPulse 是一款**自部署**的零跑车主数据产品。它的定位是**数据主导的用车回顾**：以车况账本为主、远程控车为辅，核心是按月、按行程、按阶段查询和回顾你的用车数据。软件运行在你自己的服务器或电脑上，车辆数据通过你本人的零跑账号读取，全部保存在本地 SQLite 数据库中，不经过任何第三方服务。
 
-> 🌐 [English Overview below.](#leappulse-20--english)
+当前版本：**v3.0.0**，详见 [v3.0.0 发布说明](docs/releases/v3.0.0.md)。
 
----
-
-## 核心功能（6 大域数字座舱）
-
-### 1. 座舱总览（Cockpit）
-- **Ceramic Light-First 设计系统**：克制的 1px 细线分隔与 `tabular-nums` 等宽数字排版，支持 **浅色 / 深色 / 跟随系统** 一键无闪切换；桌面端可折叠侧栏 + 移动端原生五宫格底部 Tab 栏。
-- **实时与离线双保障**：通过 SSE（`PRAGMA data_version` 增量感知 + `BroadcastChannel` 多标签同步）实时更新；内置 IndexedDB 离线快照，断网时仍可查看最近一次座舱状态。
-- **增程双能源视图（REEV）与多图源**：同时展示电池 SoC、纯电续航、油箱余量与综合续航；国服自动采用高德底图 + WGS-84→GCJ-02 纠偏，国际版支持 CartoDB Positron / Dark Matter / OSM 切换。
-
-### 2. 智控中心（Control）
-- **防回弹实时控车**：内置 35 秒指令 Pending 叠加态与冷却期提示，按车型 `capability_profile` 与行驶安全锁精准门控（解/闭锁、尾门、四门车窗、天幕遮阳帘、空调温度/风量/模式、座椅加热通风 4 档、方向盘/后视镜加热）。
-- **一键备车 / 预约计划 / 车机导航**：支持一键备车组合、上电 READY 自动触发、预约充电与空调计划、以及搜索地点/附近充电桩并直发车机导航。
-
-### 3. 行程足迹（Journeys）
-- **Master-Detail 行程详情与图-表联动**：支持范围选择日历（Shift 点击 / 移动端范围模式）与多条件检索；在行程详情中悬停 ECharts 多轨遥测曲线（车速/功率/SoC/海拔/温度）时，地图实时同步移动光标。
-- **完整行程工具链**：支持行程合并/拆分、EC 云端能耗校准与还原、海拔重算、起终点地址解析、相似通勤对比与 GPX 轨迹导出。
-- **足迹地图与事件时间轴**：全局轨迹、充电站与常去地点图层切换，以及按事件组筛选的时间线。
-
-### 4. 补能与增程（Energy）
-- **充电记录与功率曲线**：AC/DC 分布统计、日历与检索、功率/SoC/电芯温度/家充桩叠加曲线、手动补录与 CSV 批量导入。
-- **增程加油台账（REEV）**：自动识别疑似加油事件（支持一键确认/忽略）与手动加油记录。
-- **可视化 24h 峰谷电价与家充桩（Wallbox）**：24 小时分时电价（TOU）色彩时间条与常充地点地理围栏管理；支持联动 Home Assistant 家充桩实时功率与最大电流调节。
-
-### 5. 车况洞察（Vehicle & Insights）
-- **胎压诊断与系统体检**：四轮胎压 30/90 天历史趋势、V2L 外放电统计、休眠遗漏充电扫描、脱敏运行日志查看与一键下载脱敏诊断包。
-- **电池健康与月度统计**：估算 SoH 与可用容量趋势、静置掉电监控、能耗-温度散点图、月度对比报告与定期保养/季节轮胎台账。
-
-### 6. 5 分类设置中心（Settings）
-- **统一配置管理**：偏好与数据（简体中文 / English 双语切换、货币、单位制、时区、保留策略与 SQLite 备份下载）、车辆与电池容量、第三方集成（Home Assistant MQTT / Wallbox / ABRP）、安全与密码（Web 访问密码与 6 位车控 PIN）、账号与系统。
+支持车型：零跑 C11 / C10 / C16 / C01 / B10 / B05 / T03，纯电（BEV）与增程（REEV）；支持中国大陆区（`REGION=CN`，短信登录）与国际区账号。
 
 ---
 
-## 系统架构与轮询原理
+## 核心功能：五区一本账
 
-```
-零跑云端 (CN / INTL) ──► Poller (状态机与行程/充电切分) ──► 本地 SQLite (/data) ──► FastAPI (/api/v2 + SSE) ──► React 19 + PWA
-```
+全站采用统一的「清晰账本」设计语言：中性浅灰底、白卡小圆角、等宽数字；**电 = 蓝、油 = 橙**，全站同义。
 
-- **被动轮询，不唤醒、不亏电**：默认驻车每 30 秒、行驶中每 10 秒轮询一次，车辆休眠时不主动唤醒、不消耗 12V 小电瓶电量。
-- **平滑升级与数据安全**：兼容 1.0 SQLite 历史数据库零丢失挂载，容器启动时自动通过在线备份生成一次性 `<DB_PATH>.pre-v2.bak` 安全快照；Home Assistant Ingress 环境下自动禁用 Service Worker，独立 Docker/Web 部署下完整支持 PWA 安装与离线缓存。
+### 1. 总览（Overview）
+
+- **天气舞台**：以车辆为主体的首屏舞台，按车辆所在地实时天气呈现晴 / 阴 / 雨 / 雷雨 / 雪动态背景；电量、油量与综合续航压在车图下方的信息条上。
+- 舞台之下就是账本：**周期统计**（周 / 月 / 年 / 总计四档）与**最近行程**，打开即见最近用车全貌。
+
+### 2. 行程账本（Trips）
+
+- 周期统计置顶，与下方行程列表按四档联动切换。
+- **行程卡片**按固定层级呈现：示意轨迹图（线条 + 起终点标记，写明起终点地址）→ 起终点与时间 → 里程（最大字号）/ 时长 / 均速 → 本趟花费（电费蓝、油费橙，标注「估算」口径）。
+- 行程详情含车速 / 功率 / SoC 等多轨遥测曲线；支持行程合并 / 拆分、云端能耗校准、GPX 导出与相似通勤对比。
+
+### 3. 补能账本（Energy）
+
+- 充电与加油合在一本账里：每笔补能的时间、电量 / 油量、金额与单价一目了然，增程车主不用再对两本账。
+- **充电详情**给出开始 / 结束时间、时长与**功率随时间变化的曲线**（实测峰值与标称上限分开标注）；加油详情记录油量、金额与油价。
+- 分时电价（TOU）、家充桩（Wallbox）与常充地点管理；充电记录支持手动补录与 CSV 导入。
+
+### 4. 车辆（Vehicle）
+
+- 车辆状态账本：电量、油量、综合续航、总里程、车内温度与四轮胎压。
+- 电池健康（SoH 估算与趋势）、胎压历史、保养台账（保养项目与到期提醒）与车辆统计。
+
+### 5. 控车（Control）
+
+- 账本之外的辅助能力：解 / 闭锁、车窗、天幕、空调、座椅加热通风等常用控制，按**安全 / 舒适 / 补能**分组，统一线性图标、无花哨装饰。
+- 控车 PIN 为 **4 位或 6 位**数字；危险操作有统一确认弹窗；指令带待确认叠加态与冷却提示，行驶中按安全策略门控。
+
+### 中国区适配
+
+- `REGION=CN`：零跑中国区云端协议、短信验证码登录、HKDF / AES-GCM / ECDSA-P256 加解密。
+- 坐标 WGS-84 → GCJ-02 转换与高德地址解析；增程（REEV）双能源数据完整支持（已在 C11 增程版实车验证）。
+
+### Demo 模式
+
+无需任何账号：设置 `MATE_DEMO=1` 启动即生成一台 2024 款 C11 增程的示例数据（上海通勤场景），可完整体验五区全部界面。
 
 ---
 
-## 部署前重要须知
+## 界面一览
 
-1. **建议使用「亲友共享」副账号**：避免主手机 App 与自部署实例并发互踢。
-2. **避免短时间频繁请求短信验证码**：国服接口触发风控（错误码 `1023`）后会冷却约 15 分钟。
-3. **切勿泄露 `data/` 目录**：内含 SQLite 数据库与加密密钥 `secret.key`，`.gitignore` 已默认排除。
+| 区域 | 你看到什么 |
+|---|---|
+| 总览 | 天气舞台（车 + 实时天气背景）→ 电量 / 油量 / 综合续航条 → 周期统计 → 最近行程 |
+| 行程 | 周期统计（周 / 月 / 年 / 总计）→ 行程卡片流（轨迹、起终点、里程、花费）→ 行程详情遥测 |
+| 补能 | 充电 + 加油统一账本 → 单笔详情（充电含功率曲线）→ 电价与家充桩设置 |
+| 车辆 | 状态账本条 → 胎压 / 电池健康 / 保养台账 |
+| 控车 | 安全 / 舒适 / 补能分组的控制面板（PIN 保护） |
 
 ---
 
-## 快速部署
+## 快速开始
 
-### 方式一：Docker Compose（推荐，多阶段自动构建前端 + 后端）
+### 方式一：Docker Compose（推荐）
 
 ```bash
 git clone https://github.com/nnkk000023/LeapPulse.git
@@ -76,53 +84,98 @@ cd LeapPulse
 docker compose up -d --build
 ```
 
-启动后在浏览器访问 `http://你的服务器IP:4000`，按 3 步初始化向导完成配置即可。
+启动后访问 `http://localhost:4000`（或你的服务器 IP:4000），使用零跑账号登录即可。中国区默认 `MATE_REGION=CN`、时区 `Asia/Shanghai`，数据保存在 `./data` 目录。
 
-### 方式二：本地开发与运行
+### 方式二：Demo 模式（无账号体验）
 
 ```bash
-# 1. 构建前端静态资源（产物输出至 web/static_v2/）
+git clone https://github.com/nnkk000023/LeapPulse.git
+cd LeapPulse
+MATE_DEMO=1 docker compose up -d --build
+```
+
+访问 `http://localhost:4000` 即是带示例数据的完整界面，不连接任何真实车辆。
+
+### 方式三：本地开发运行
+
+```bash
+# 1. 构建前端（产物输出至 web/static_v2/）
 cd frontend
 npm install
 npm run build
 cd ..
 
-# 2. 启动 Python 后端
+# 2. 准备 Python 环境并启动（本地脚本默认中国区模式）
 python -m venv .venv
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
-# Linux / macOS: source .venv/bin/activate
+source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 pip install -r poller/requirements.txt -r web/requirements.txt
 python scripts/run_local_cn.py
+
+# 本地 Demo 模式：
+MATE_DEMO=1 python scripts/run_local_cn.py
 ```
+
+### 部署须知
+
+1. **建议使用「亲友共享」副账号**登录，避免主账号手机 App 与自部署实例并发互踢。
+2. **避免短时间频繁请求短信验证码**：中国区接口触发风控后会冷却约 15 分钟。
+3. **切勿泄露 `data/` 目录**：内含 SQLite 数据库与加密密钥，已被 `.gitignore` 默认排除，不要提交或分享。
 
 ---
 
-## 开源致谢与协议（Acknowledgments & License）
+## 工作原理
 
-本项目严格遵循 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 开源协议发布，修改说明与版权声明详见 [NOTICE](NOTICE)。
+```
+零跑云端 (CN / INTL) ──► Poller (状态机切分行程 / 充电) ──► 本地 SQLite ──► FastAPI (/api/v2 + SSE) ──► React 19 SPA
+```
 
-| 项目 | 协议 | 致谢说明 |
+- **被动轮询，不唤醒车辆**：驻车约 30 秒、行驶约 10 秒轮询一次云端已上报数据，车辆休眠时不主动唤醒，不消耗 12V 小电瓶。
+- 行程费用为**分摊估算口径**（按已付库存均价分摊到每趟行程），与补能账本的**实付口径**不同，两者不可直接相加，页面上均有标注。
+
+## 项目结构
+
+```
+frontend/   React 19 + TypeScript 前端（五区 SPA，构建产物输出 web/static_v2/）
+web/        FastAPI 后端（/api/v2 接口、SSE 推送、静态资源服务）
+poller/     云端轮询器（状态机、行程 / 充电切分、Demo 种子数据）
+docs/       用户手册与专题文档（见 docs/README.md 索引）
+tests/      Python 测试套件（pytest）
+```
+
+## 技术栈
+
+- 前端：React 19、TypeScript、Tailwind CSS v4、Apache ECharts 5、Vite、Vitest
+- 后端：Python 3.12、FastAPI、SQLite（WAL）、SSE 实时推送
+- 部署：Docker 多阶段构建 / docker compose；可作为 PWA 安装到手机主屏幕
+
+## 数据与隐私
+
+- 数据来源只有**车主本人账号**名下车辆由零跑云端上报的遥测数据；LeapPulse 不收集、不上传任何数据到第三方。
+- 全部数据（数据库、证书、密钥）只保存在你部署机器的 `data/` 目录中。
+- Demo 模式使用仓库内置的**虚构示例数据**，与任何真实车辆无关。
+
+## 文档
+
+- [文档索引](docs/README.md)
+- [中国区自部署指南](docs/CHINA-SELF-HOSTED-GUIDE.md)
+- [英文用户手册](docs/USER-MANUAL-EN.md)
+
+## 致谢与上游
+
+LeapPulse 基于以下开源项目二次开发，修改说明见 [NOTICE](NOTICE)：
+
+| 项目 | 协议 | 说明 |
 |---|---|---|
-| [ProtossBlaster/leapmotor-mate](https://github.com/ProtossBlaster/leapmotor-mate) | `AGPL-3.0` | 提供核心车联网轮询状态机、SQLite 数据模型、能耗/电池健康算法与基础远程控车引擎。 |
-| [MiRaToo/ha-leapmotor-cn](https://github.com/MiRaToo/ha-leapmotor-cn) | `AGPL-3.0` | 提供中国大陆区零跑云端协议、HKDF/AES-GCM/ECDSA-P256 加解密与短信认证流程参考。 |
-| [MiRaToo/LeapMore](https://github.com/MiRaToo/LeapMore) | `MIT` | 提供国服零跑车型电池包规格参数与本土化交互参考。 |
+| [ProtossBlaster/leapmotor-mate](https://github.com/ProtossBlaster/leapmotor-mate) | `AGPL-3.0` | 核心车联网轮询状态机、SQLite 数据模型、能耗 / 电池健康算法与远程控车架构 |
+| [MiRaToo/ha-leapmotor-cn](https://github.com/MiRaToo/ha-leapmotor-cn) | `AGPL-3.0` | 中国大陆区零跑云端协议、HKDF/AES-GCM/ECDSA-P256 加解密与短信认证流程参考 |
+| [MiRaToo/LeapMore](https://github.com/MiRaToo/LeapMore) | `GPL-3.0` | 国服零跑车型电池包规格参数与本土化交互参考 |
+
+## 许可证
+
+本项目以 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 发布。
 
 ---
 
-# LeapPulse 2.0 — English
+## English Summary
 
-**LeapPulse 2.0** is a full architectural and UI/UX upgrade to a **Premium Automotive Digital Cockpit** built with **React 19, TypeScript, Tailwind CSS v4, Apache ECharts 5, Leaflet, and PWA** on top of **FastAPI (`/api/v2/*` + SSE)** and **SQLite WAL** (historical release notes: [v1.0.0](docs/releases/v1.0.0.md#english)).
-
-- **6 Core Domains**: **Cockpit** (Ceramic Light-First + Dark mode, REEV dual-energy bar, live SSE + IndexedDB offline snapshot), **Control** (anti-snapback remote controls, climate, seats, prepare-car, schedules, navigation), **Journeys** (range calendar, interactive chart-to-map cursor sync, footprint map, events timeline), **Energy** (charging power curves, CSV import, REEV fuel ledger, 24h visual TOU tariffs & Wallbox), **Vehicle & Insights** (tyre 30/90d trends, SoH/vampire drain, stats & monthly report, maintenance logbook), and **5-Category Settings**.
-- **CN & INTL / Multi-Model**: Supports Mainland China (`CN`, SMS + Amap GCJ-02) and International (`INTL`, CartoDB/OSM) across C11, C10, C16, C01, B10, B05, and T03 (BEV & REEV) with `zh-CN` and `en` UI.
-- **PWA & HA Ingress Safe**: Installable standalone PWA with automatic Service Worker deactivation when framed behind Home Assistant Ingress, plus automatic one-time `<DB_PATH>.pre-v2.bak` database backup on startup.
-
-### Quick Start (Docker)
-
-```bash
-git clone https://github.com/nnkk000023/LeapPulse.git
-cd LeapPulse
-docker compose up -d --build
-```
-
-Open `http://localhost:4000` and complete the 3-step setup wizard (or enable Demo Mode in the wizard to explore with sample data).
+**LeapPulse** is a self-hosted data ledger for Leapmotor owners — *every trip, every kWh and every litre, in one readable book.* It is a data-first trip/energy review product (remote control comes second): a five-area React 19 + TypeScript SPA (Overview with a live weather stage, Trips ledger, Energy ledger for charging + fuel, Vehicle health, Control) over a FastAPI `/api/v2` + SSE backend and a local SQLite database. Supports Mainland China (`REGION=CN`, SMS login, GCJ-02/AMap) and international accounts, BEV & REEV models (C11/C10/C16/C01/B10/B05/T03), and a no-account Demo Mode (`MATE_DEMO=1`). All data stays on your own machine. Licensed under AGPL-3.0; see [NOTICE](NOTICE) for upstream attribution.

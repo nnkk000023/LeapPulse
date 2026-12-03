@@ -26,7 +26,7 @@ LABEL \
     io.hass.name="LeapPulse" \
     io.hass.description="零脉 (LeapPulse) — 中国区零跑新能源私有化数字座舱与远程控车面板" \
     io.hass.type="addon" \
-    io.hass.version="1.0.0"
+    io.hass.version="3.0.0"
 
 WORKDIR /app
 

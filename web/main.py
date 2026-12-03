@@ -35,7 +35,7 @@ import security
 import update_check
 from region import REGION_CN, REGION_INTL, get_region, is_china, normalize_region
 
-MATE_VERSION = "1.0.0"  # bump together with the git tag + Dockerfile + CHANGELOG at release
+MATE_VERSION = "3.0.0"  # bump together with the git tag + Dockerfile + CHANGELOG at release
 
 import diagnostics
 import demo

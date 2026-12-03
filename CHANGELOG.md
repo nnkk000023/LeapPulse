@@ -3,6 +3,13 @@
 All notable changes to **LeapPulse (零脉)** are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] — 2026-12-03
+
+See [v3.0.0 release notes](docs/releases/v3.0.0.md).
+
+- **「清晰账本」五区重构**：前端全面重构为 React 19 + TypeScript 单页应用，总览（天气舞台）/ 行程账本 / 补能账本 / 车辆 / 控车五区统一设计语言（中性浅灰底、白卡、等宽数字、电=蓝、油=橙）；行程费用分摊估算口径与补能实付口径分别标注；充电详情区分实测峰值与标称上限；控车 PIN 改为 4 位或 6 位。
+- **仓库与测试整理**：删除 2.0 迁移遗留的失效模板层测试、修复测试隔离泄漏（region / active_vehicle_vin），Python 测试全量 4864 通过；同步 vendored mate-api 完整性清单；LeapMore 许可证署名更正为 GPL-3.0。
+
 ## [1.0.0] — 2026-12-03
 
 See [v1.0.0 release notes](docs/releases/v1.0.0.md).
