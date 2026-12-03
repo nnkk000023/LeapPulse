@@ -21,6 +21,7 @@ import {
   SegmentedControl,
   Skeleton,
 } from '@/design-system/ui';
+import { currencySymbol } from '@/lib/currency';
 import { getRuntime } from '@/lib/runtime';
 import {
   useChargeCurve,
@@ -247,6 +248,7 @@ function ChargeDetailDrawer({
 export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
   const { t } = useTranslation();
   const mutations = useChargeMutations();
+  const symbol = currencySymbol(summary.currency);
   const [initY, initM, initD] = summary.today.split('-').map((n) => Number(n) || 1);
   const [browseMode, setBrowseMode] = useState<'calendar' | 'search'>('calendar');
   const [calYear, setCalYear] = useState(initY);
@@ -320,19 +322,19 @@ export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
           data: [
             {
               name: 'AC',
-              value: summary.ac_dc.ac_kwh ?? 0,
+              value: summary.ac_dc.ac?.kwh ?? 0,
               itemStyle: { color: '#2563eb' },
             },
             {
               name: 'DC',
-              value: summary.ac_dc.dc_kwh ?? 0,
+              value: summary.ac_dc.dc?.kwh ?? 0,
               itemStyle: { color: '#0284C7' },
             },
           ],
         },
       ],
     }),
-    [summary.ac_dc.ac_kwh, summary.ac_dc.dc_kwh],
+    [summary.ac_dc.ac?.kwh, summary.ac_dc.dc?.kwh],
   );
 
   const { basePath } = getRuntime();
@@ -346,7 +348,7 @@ export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
         <SectionPanel className="!p-4">
           <div className="text-xs text-ink-3">{t('v2_energy_kpi_sessions')}</div>
           <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {summary.stats.total_charges ?? '—'}
+            {summary.stats.session_count ?? summary.stats.total_count ?? '—'}
           </div>
         </SectionPanel>
         <SectionPanel className="!p-4">
@@ -359,15 +361,15 @@ export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
           <div className="text-xs text-ink-3">{t('v2_energy_kpi_spend')}</div>
           <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
             {summary.stats.total_cost != null
-              ? `${summary.currency}${summary.stats.total_cost.toFixed(2)}`
+              ? `${symbol}${summary.stats.total_cost.toFixed(2)}`
               : '—'}
           </div>
         </SectionPanel>
         <SectionPanel className="!p-4">
           <div className="text-xs text-ink-3">{t('v2_energy_kpi_avg_cost')}</div>
           <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {summary.stats.avg_cost_per_kwh != null
-              ? `${summary.currency}${summary.stats.avg_cost_per_kwh.toFixed(2)}`
+            {summary.stats.avg_price != null
+              ? `${symbol}${summary.stats.avg_price.toFixed(2)}`
               : '—'}
           </div>
         </SectionPanel>
@@ -378,8 +380,8 @@ export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
             </Suspense>
           </div>
           <div className="text-xs space-y-0.5 tabular-nums">
-            <div className="text-ink-2">AC: {(summary.ac_dc.ac_kwh ?? 0).toFixed(0)} kWh</div>
-            <div className="text-ink-2">DC: {(summary.ac_dc.dc_kwh ?? 0).toFixed(0)} kWh</div>
+            <div className="text-ink-2">AC: {(summary.ac_dc.ac?.kwh ?? 0).toFixed(0)} kWh</div>
+            <div className="text-ink-2">DC: {(summary.ac_dc.dc?.kwh ?? 0).toFixed(0)} kWh</div>
           </div>
         </SectionPanel>
       </div>
@@ -452,7 +454,7 @@ export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
             <input
               type="number"
               step="0.01"
-              placeholder={`${t('v2_energy_cost')} (${summary.currency})`}
+              placeholder={`${t('v2_energy_cost')} (${symbol})`}
               value={manualForm.cost}
               onChange={(e) => setManualForm((f) => ({ ...f, cost: e.target.value }))}
               className="h-9 px-2.5 rounded-xl bg-subtle border border-border-subtle text-xs text-ink-1"
@@ -646,7 +648,7 @@ export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
                             {ch.free
                               ? t('v2_energy_free')
                               : ch.cost != null
-                                ? `${summary.currency}${ch.cost.toFixed(2)}`
+                                ? `${symbol}${ch.cost.toFixed(2)}`
                                 : '—'}
                           </div>
                         </div>
@@ -661,7 +663,7 @@ export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
                     {open && (
                       <ChargeDetailDrawer
                         charge={ch}
-                        currency={summary.currency}
+                        currency={symbol}
                         onDeleted={() => setExpandedId(null)}
                       />
                     )}

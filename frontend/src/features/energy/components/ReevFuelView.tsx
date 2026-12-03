@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Check, Fuel, Plus, Trash2, X } from 'lucide-react';
 import { DataCalendar, type CalendarDayCell } from '@/components/calendar/DataCalendar';
 import { Badge, Button, SectionPanel, Skeleton } from '@/design-system/ui';
+import { currencySymbol } from '@/lib/currency';
 import { useFuelCalendar, useFuelMutations, useReevData } from '../useEnergy';
 
 export function ReevFuelView({ today }: { today: string }) {
@@ -43,21 +44,22 @@ export function ReevFuelView({ today }: { today: string }) {
     return <Skeleton className="h-64 w-full rounded-2xl" />;
   }
 
-  const { summary, purchases, detected, currency } = reevQuery.data;
+  const { summary, purchases, detected } = reevQuery.data;
+  const currency = currencySymbol(reevQuery.data.currency);
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <SectionPanel className="!p-4">
-          <div className="text-xs text-ink-3">{t('v2_energy_reev_ev_ratio')}</div>
+          <div className="text-xs text-ink-3">{t('lp3_reev_engine_km')}</div>
           <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {summary?.ev_pct != null ? `${summary.ev_pct.toFixed(0)}%` : '—'}
+            {summary?.engine_km != null ? `${summary.engine_km.toFixed(0)} km` : '—'}
           </div>
         </SectionPanel>
         <SectionPanel className="!p-4">
           <div className="text-xs text-ink-3">{t('v2_energy_reev_total_liters')}</div>
           <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {summary?.total_liters != null ? `${summary.total_liters.toFixed(1)} L` : '—'}
+            {summary?.total_l != null ? `${summary.total_l.toFixed(1)} L` : '—'}
           </div>
         </SectionPanel>
         <SectionPanel className="!p-4">

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, Fuel, Zap } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts/core';
 import { SectionPanel, SegmentedControl, Skeleton } from '@/design-system/ui';
+import { currencySymbol } from '@/lib/currency';
 import { formatDuration, formatNumber } from '@/lib/formatters';
 import {
   periodRange,
@@ -48,11 +49,8 @@ function localDateStr(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function currencySymbol(summary: EnergySummaryResponse): string {
-  const c = summary.currency as unknown;
-  if (typeof c === 'string') return c;
-  if (c && typeof c === 'object' && 'symbol' in c) return String((c as { symbol: unknown }).symbol);
-  return '¥';
+function ledgerSymbol(summary: EnergySummaryResponse): string {
+  return currencySymbol(summary.currency) || '¥';
 }
 
 function ChargeExpanded({ charge, symbol }: { charge: ChargeItem; symbol: string }) {
@@ -254,7 +252,7 @@ function FuelExpanded({ purchase, symbol }: { purchase: FuelPurchase; symbol: st
 
 export function EnergyLedgerView({ summary }: { summary: EnergySummaryResponse }) {
   const { t } = useTranslation();
-  const symbol = currencySymbol(summary);
+  const symbol = ledgerSymbol(summary);
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 

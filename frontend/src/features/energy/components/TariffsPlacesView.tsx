@@ -3,10 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { MapPin, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, SectionPanel, Skeleton } from '@/design-system/ui';
+import { currencySymbol } from '@/lib/currency';
 import { useTariffMutations, useTariffs } from '../useEnergy';
 import type { TouBand } from '../types';
 
-const BAND_COLORS = ['#0D9488', '#0284C7', '#F59E0B', '#EA580C', '#6366F1'];
+const BAND_COLORS = ['#2563EB', '#0284C7', '#16A34A', '#D97706', '#6B7280'];
 
 export function TariffsPlacesView() {
   const { t } = useTranslation();
@@ -51,7 +52,8 @@ export function TariffsPlacesView() {
     return <Skeleton className="h-64 w-full rounded-2xl" />;
   }
 
-  const { currency, places } = query.data;
+  const { places } = query.data;
+  const currency = currencySymbol(query.data.currency);
 
   return (
     <div className="space-y-4">

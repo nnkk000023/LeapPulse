@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/apiClient';
+import { denormalizeTariffBands, normalizeTariffs } from './normalize';
 import type {
   ChargeCurveResponse,
   ChargeItem,
@@ -187,7 +188,7 @@ export function useFuelMutations() {
 export function useTariffs(enabled = true) {
   return useQuery({
     queryKey: ['v2', 'energy', 'tariffs'],
-    queryFn: () => apiFetch<TariffsResponse>('/energy/tariffs'),
+    queryFn: async () => normalizeTariffs(await apiFetch<TariffsResponse>('/energy/tariffs')),
     enabled,
   });
 }
@@ -221,7 +222,10 @@ export function useTariffMutations() {
       apiFetch('/energy/tariffs/tou', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(vars),
+        body: JSON.stringify({
+          method: vars.method,
+          bands: denormalizeTariffBands(vars.bands),
+        }),
       }),
     onSuccess: inv,
   });

@@ -1,23 +1,37 @@
+import type { CurrencyInfo } from '@/lib/currency';
+
+export type { CurrencyInfo };
+
+/** Real shape of GET /energy/summary (verified against the live API —
+ *  the previous declaration described fields the API never returns,
+ *  which left the charges KPIs showing "—" / 0 and printed the
+ *  currency object as "[object Object]"). */
 export interface EnergySummaryResponse {
   stats: {
-    total_charges?: number;
+    session_count?: number;
+    total_count?: number;
+    battery_kwh?: number;
     total_kwh?: number;
     total_cost?: number | null;
-    avg_cost_per_kwh?: number | null;
-    avg_kwh?: number | null;
+    avg_price?: number | null;
+    avg_duration_h?: number | null;
+    avg_soc_delta?: number | null;
+    peak_power_kw?: number | null;
+    priced_count?: number;
+    priced_kwh?: number;
   };
   ac_dc: {
-    ac_count?: number;
-    dc_count?: number;
-    ac_kwh?: number;
-    dc_kwh?: number;
+    ac?: { count?: number; kwh?: number };
+    dc?: { count?: number; kwh?: number };
+    total?: number;
     home_kwh?: number;
+    public_kwh?: number;
   };
   is_reev: boolean;
   wallbox_enabled: boolean;
-  currency: string;
+  currency: CurrencyInfo;
   region: 'CN' | 'INTL' | string;
-  charge_types: Record<string, string>;
+  charge_types: Record<string, { label: string; icon?: string; color?: string }>;
   today: string;
 }
 
@@ -101,27 +115,31 @@ export interface FuelDetected {
   fuel_after_pct?: number | null;
 }
 
+/** Real shape of GET /energy/reev (verified against the live API). */
 export interface ReevResponse {
   is_reev: boolean;
   summary: {
-    ev_pct?: number | null;
-    ev_km?: number | null;
-    fuel_km?: number | null;
-    total_liters?: number | null;
-    total_cost?: number | null;
+    engine_trips?: number | null;
+    engine_km?: number | null;
+    total_l?: number | null;
     avg_l_100km?: number | null;
+    engine_l_100km?: number | null;
+    total_cost?: number | null;
   } | null;
   purchases: FuelPurchase[];
   detected: FuelDetected[];
-  currency: string;
+  currency: CurrencyInfo;
 }
 
 export interface TouBand {
   label?: string;
   start_hour: number;
   end_hour: number;
+  /** Editor rate = the band's HOME price (see useEnergy normalize). */
   rate: number;
-  days?: string;
+  /** Per-charge-type prices as stored on the wire; preserved on save. */
+  prices?: Record<string, number>;
+  days?: string[];
 }
 
 export interface ChargingPlace {
@@ -149,8 +167,8 @@ export interface TariffsResponse {
     method: string;
     bands: TouBand[];
   };
-  charge_types: Record<string, string>;
-  currency: string;
+  charge_types: Record<string, { label: string; icon?: string; color?: string }>;
+  currency: CurrencyInfo;
   places: {
     charging_places: ChargingPlace[];
     charging_place_totals: Array<{ name: string; sessions: number; cost: number | null }>;

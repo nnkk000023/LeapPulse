@@ -412,7 +412,8 @@
     "lp3_control_charge_limit_unset": "未设置",
     "lp3_control_energy_note": "充电口解锁与电池预热为补能相关操作；危险操作仍需二次确认。",
     "lp3_control_charging_now": "充电中",
-    "lp3_pin_hint": "车控 PIN 为 4 位或 6 位纯数字，与车辆上设置的一致。"
+    "lp3_pin_hint": "车控 PIN 为 4 位或 6 位纯数字，与车辆上设置的一致。",
+    "lp3_reev_engine_km": "发动机行驶"
   },
   "en": {
     "v2_brand_name": "LeapPulse",
@@ -827,6 +828,7 @@
     "lp3_control_charge_limit_unset": "Not set",
     "lp3_control_energy_note": "Charge-port unlock and battery preheat are charging-related; risky actions still need confirmation.",
     "lp3_control_charging_now": "Charging",
-    "lp3_pin_hint": "The operate PIN is 4 or 6 digits, matching the one set on the car."
+    "lp3_pin_hint": "The operate PIN is 4 or 6 digits, matching the one set on the car.",
+    "lp3_reev_engine_km": "Engine Distance"
   }
 }
