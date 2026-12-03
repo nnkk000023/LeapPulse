@@ -82,7 +82,7 @@ def derive_operpwd_key_iv(token: str | None) -> tuple[str, str]:
 
 
 def encrypt_operate_pwd(pin: str, token: str | None = None) -> str:
-    """Encrypt 4-digit operate PIN with AES-128-CBC + PKCS7 + base64."""
+    """Encrypt the 4- or 6-digit operate PIN with AES-128-CBC + PKCS7 + base64."""
     key, iv = derive_operpwd_key_iv(token)
     padder = _sym_pad.PKCS7(128).padder()
     padded = padder.update(pin.encode("utf-8")) + padder.finalize()

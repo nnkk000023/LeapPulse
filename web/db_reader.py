@@ -1501,7 +1501,7 @@ def _pin_key(vin: str) -> str:
 
 
 def get_operate_pin(vin: str = "") -> str:
-    """The four digits that authorise a command ON THIS CAR (#186, @cookingeek).
+    """The PIN (4 or 6 digits) that authorises a command ON THIS CAR (#186, @cookingeek).
 
     It was one PIN for the install. Eight steps of multi-car work made the battery capacity, the
     range-extender flag, the declared abilities, the model and the Home Assistant entities into facts

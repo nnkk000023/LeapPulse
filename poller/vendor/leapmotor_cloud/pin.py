@@ -8,7 +8,7 @@ from .errors import ValidationError
 
 def encrypt_operate_password(pin,token):
     if (not isinstance(pin,str) or not pin.isascii() or not pin.isdecimal()
-            or not 1<=len(pin)<=32):
+            or len(pin) not in (4,6)):   # the operate PIN is 4 or 6 digits (Alan, 2026-12-03)
         raise ValidationError('Invalid vehicle PIN')
     if not isinstance(token,str) or not 64<=len(token)<=16384 or not token.isascii():
         raise ValidationError('A valid session token is required for PIN encryption')

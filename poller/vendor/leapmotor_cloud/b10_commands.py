@@ -80,7 +80,7 @@ class B10CommandClient:
                         value=value, position=position, rudder=rudder,allow_stale_parked=allow_stale_parked)
         if plan.decision.state is not Availability.AVAILABLE or plan.payload is None:
             raise ValidationError('Command unavailable under current capability/state policy')
-        if not isinstance(pin, str) or not pin.isascii() or not pin.isdecimal() or not 1 <= len(pin) <= 32:
+        if not isinstance(pin, str) or not pin.isascii() or not pin.isdecimal() or len(pin) not in (4, 6):
             raise ValidationError('Vehicle PIN required')
         session = self.sessions.get(now)
         encrypted = self.encrypt(pin, session.token)

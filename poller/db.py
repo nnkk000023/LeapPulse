@@ -1163,7 +1163,7 @@ class Database:
 
         The twin of web/db_reader.get_operate_pin; a test holds the two to the same answers. It
         matters here more than there: MQTT is not scoped to a picked car, the topic names the VIN,
-        and a command can arrive for either — so authorising with the wrong car's four digits fails
+        and a command can arrive for either — so authorising with the wrong car's PIN fails
         only sometimes, and never says why."""
         own = self.get_secret(f"leapmotor_pin_{str(vin).lower()}", "") if vin else ""
         return own or os.environ.get("LEAPMOTOR_PIN", "")

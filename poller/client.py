@@ -523,7 +523,7 @@ def use_pin_of(api, db, vin: str) -> None:
     """Authorise the next command with the PIN of the car it is for (#186, @cookingeek).
 
     The session is shared by every car, and a command can arrive for either: with two cars that
-    differ, the session's own PIN would authenticate one car's command with the other's four digits,
+    differ, the session's own PIN would authenticate one car's command with the other's PIN,
     a failure that happens only sometimes and never says why. A car without one gets none, not the
     last car's."""
     try:

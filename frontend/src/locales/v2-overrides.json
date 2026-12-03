@@ -40,7 +40,7 @@
     "v2_setup_phone": "零跑账号手机号（推荐使用亲友共享副账号）",
     "v2_setup_send_sms": "获取验证码",
     "v2_setup_sms_code": "短信验证码",
-    "v2_setup_pin": "6 位车控 PIN 码",
+    "v2_setup_pin": "车控 PIN 码（4 或 6 位）",
     "v2_setup_verify_detect": "验证并探测车辆",
     "v2_setup_email": "零跑账号邮箱",
     "v2_setup_password": "账号密码",
@@ -411,7 +411,8 @@
     "lp3_control_charge_limit": "充电上限",
     "lp3_control_charge_limit_unset": "未设置",
     "lp3_control_energy_note": "充电口解锁与电池预热为补能相关操作；危险操作仍需二次确认。",
-    "lp3_control_charging_now": "充电中"
+    "lp3_control_charging_now": "充电中",
+    "lp3_pin_hint": "车控 PIN 为 4 位或 6 位纯数字，与车辆上设置的一致。"
   },
   "en": {
     "v2_brand_name": "LeapPulse",
@@ -454,7 +455,7 @@
     "v2_setup_phone": "Leapmotor Phone Number (shared secondary account recommended)",
     "v2_setup_send_sms": "Send SMS",
     "v2_setup_sms_code": "SMS Code",
-    "v2_setup_pin": "6-digit Operate PIN",
+    "v2_setup_pin": "Operate PIN (4 or 6 digits)",
     "v2_setup_verify_detect": "Verify & Detect Vehicles",
     "v2_setup_email": "Leapmotor Email",
     "v2_setup_password": "Password",
@@ -825,6 +826,7 @@
     "lp3_control_charge_limit": "Charge limit",
     "lp3_control_charge_limit_unset": "Not set",
     "lp3_control_energy_note": "Charge-port unlock and battery preheat are charging-related; risky actions still need confirmation.",
-    "lp3_control_charging_now": "Charging"
+    "lp3_control_charging_now": "Charging",
+    "lp3_pin_hint": "The operate PIN is 4 or 6 digits, matching the one set on the car."
   }
 }

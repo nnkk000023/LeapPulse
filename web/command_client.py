@@ -309,7 +309,7 @@ class LeapmotorSession:
         """Authorise this command with the PIN of the car it is going to (#186).
 
         Set per command rather than once at login: the session is built once and the user can change
-        the selected car under it, so a PIN frozen at connection time would send car A's four digits
+        the selected car under it, so a PIN frozen at connection time would send car A's PIN
         with car B's command. A car without a PIN gets none, so the command says so instead of
         carrying the PIN an earlier command left in the session.
         """

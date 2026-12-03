@@ -647,6 +647,8 @@ export function SettingsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
                   <input
                     type="password"
+                    inputMode="numeric"
+                    maxLength={6}
                     value={pin1}
                     onChange={(e) => setPin1(e.target.value)}
                     placeholder="PIN"
@@ -654,6 +656,8 @@ export function SettingsPage() {
                   />
                   <input
                     type="password"
+                    inputMode="numeric"
+                    maxLength={6}
                     value={pin2}
                     onChange={(e) => setPin2(e.target.value)}
                     placeholder={t('v2_settings_pw_confirm')}
@@ -679,6 +683,7 @@ export function SettingsPage() {
                     {t('v2_save')}
                   </Button>
                 </div>
+                <p className="text-xs text-ink-3 mt-2">{t('lp3_pin_hint')}</p>
               </SectionPanel>
             </>
           )}

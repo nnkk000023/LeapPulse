@@ -144,7 +144,10 @@ def main():
     # ── state ────────────────────────────────────────────────────────────────
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=30)).replace(hour=6, minute=30, second=0, microsecond=0)
-    state = {"odo": 11840.0, "soc": 78.0, "fuel": 62.0, "t": start}
+    state = {"odo": 11840.0, "soc": 78.0, "fuel": 62.0, "t": start,
+             # tyre pressures (bar) as the car would send them: 2.5 nominal, a natural
+             # ±0.1 corner-to-corner spread; pos() drifts them slightly frame to frame
+             "tires": [2.5, 2.4, 2.6, 2.5]}
 
     def pos(dt, lat, lon, **kw):
         d = {"speed_kmh": 0, "charging": 0, "is_locked": 1, "climate_on": 0,
@@ -157,14 +160,21 @@ def main():
         d.update(kw)
         ev_range = round(state["soc"] * EV_KM_PER_SOC, 0)
         fuel_range = round(state["fuel"] * FUEL_KM_PER_PCT, 0)
+        # tyres ride along on every frame, as the real car's frames carry them (the
+        # diagnostics page reads the latest positions row): tiny drift, clamped to the
+        # seeded 2.4–2.6 spread, alarm 0 = the car's own "no alarm" word
+        state["tires"] = [round(min(2.6, max(2.4, p + random.uniform(-0.01, 0.01))), 2)
+                          for p in state["tires"]]
         c.execute(
             "INSERT INTO positions (vehicle_id, recorded_at, latitude, longitude, speed_kmh, "
             "odometer_km, soc, range_km, gear, charging, is_locked, climate_on, plug_connected, "
             "charge_voltage_v, charge_current_a, remaining_charge_min, charge_completed, "
             "windows_open, windows_open_count, trunk_open, security_active, battery_min_temp, "
             "outside_temp, inside_temp, climate_target_temp, "
-            "fuel_level_pct, fuel_liters, fuel_range_km, combined_range_km) "
-            "VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "fuel_level_pct, fuel_liters, fuel_range_km, combined_range_km, "
+            "tire_fl_bar, tire_fr_bar, tire_rl_bar, tire_rr_bar, "
+            "tire_fl_alarm, tire_fr_alarm, tire_rl_alarm, tire_rr_alarm) "
+            "VALUES (1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (iso(dt), lat, lon, d["speed_kmh"], round(state["odo"], 0), round(state["soc"], 1),
              ev_range, d["gear"], d["charging"], d["is_locked"], d["climate_on"],
              d["plug_connected"], d["charge_voltage_v"], d["charge_current_a"],
@@ -172,7 +182,9 @@ def main():
              d["windows_open_count"], d["trunk_open"], d["security_active"], d["battery_min_temp"],
              d["outside_temp"], d["inside_temp"], d["climate_target_temp"],
              round(state["fuel"], 1), round(state["fuel"] / 100.0 * TANK_L, 2),
-             fuel_range, ev_range + fuel_range))
+             fuel_range, ev_range + fuel_range,
+             state["tires"][0], state["tires"][1], state["tires"][2], state["tires"][3],
+             0, 0, 0, 0))
 
     def precondition(dep, lat, lon):
         """The cabin heated from the app before leaving: two frames, so the Events page keeps it,
@@ -263,7 +275,11 @@ def main():
             return plug_t
         dsoc = target_soc - s0
         energy = dsoc / 100.0 * CAP                         # battery energy
-        dc_energy = energy / 0.985                          # ∫V·I delivered (SoH ~98.5%)
+        # ∫V·I the charge frames deliver: the SoH estimator divides this by ΔSoC to get the
+        # pack's estimated capacity, so it must sit BELOW the nominal pack size — delivered
+        # = battery energy × 0.984 → estimated capacity ≈ 43.0 kWh → SoH ≈ 98.3% of the
+        # 43.74 kWh nominal. (Was energy / 0.985, which inverted the ratio and read 101.3%.)
+        dc_energy = energy * 0.984                          # ∫V·I delivered (SoH ~98.3%)
         dur = (dc_energy / kw) * 60.0 * (1.25 if dc else 1.0)  # DC tapers a bit
         end_t = plug_t + timedelta(minutes=dur)
         lat, lon = (HOME if loc == "HOME" else (HPC if dc else WORK))
