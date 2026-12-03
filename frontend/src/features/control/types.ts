@@ -37,6 +37,16 @@ export interface ControlStateResponse {
     inside_temp?: number | null;
     latitude?: number | null;
     longitude?: number | null;
+    // Live snapshot fields (same status row as the cockpit/diagnostics):
+    // the 补能 group reads these; the API returns them, the old type omitted them.
+    soc?: number | null;
+    charging?: number | boolean | null;
+    charge_power_kw?: number | null;
+    remaining_charge_min?: number | null;
+    plug_connected?: number | boolean | null;
+    fuel_level_pct?: number | null;
+    range_km?: number | null;
+    combined_range_km?: number | null;
   };
   comfort: ComfortRow[];
   windows: {

@@ -48,6 +48,9 @@ export function ControlPage() {
     );
   }
 
+  const charging = data.status.charging === 1 || data.status.charging === true;
+  const locked = data.status.is_locked !== 0 && data.status.is_locked !== false;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -55,9 +58,39 @@ export function ControlPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-ink-1">{t('v2_nav_control')}</h1>
           <p className="text-xs text-ink-3 mt-0.5">
             {data.vehicle?.car_type || 'LeapMotor'}
+            {data.vehicle?.year ? ` · ${data.vehicle.year}` : ''}
           </p>
         </div>
         <SegmentedControl value={activeTab} onChange={handleTabChange} options={tabs} />
+      </div>
+
+      {/* Ledger status strip: what the car is doing right now (live state). */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+            locked ? 'bg-brand-soft text-brand border-transparent' : 'bg-subtle text-ink-2 border-border-subtle'
+          }`}
+        >
+          {locked ? t('locked') : t('unlocked')}
+        </span>
+        {charging && (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border bg-ev-soft text-ev border-transparent">
+            {t('lp3_control_charging_now')}
+            {typeof data.status.charge_power_kw === 'number'
+              ? ` · ${data.status.charge_power_kw.toFixed(2)} kW`
+              : ''}
+          </span>
+        )}
+        {typeof data.status.soc === 'number' && (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border bg-ev-soft text-ev border-transparent lp-num">
+            {t('lp3_vehicle_soc')} {Math.round(data.status.soc)}%
+          </span>
+        )}
+        {data.driving && (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border bg-sky-500/12 text-[var(--signal-cool)] border-transparent">
+            {t('v2_driving_lock_hint')}
+          </span>
+        )}
       </div>
 
       {activeTab === 'live' && <LiveControlDeck data={data} />}

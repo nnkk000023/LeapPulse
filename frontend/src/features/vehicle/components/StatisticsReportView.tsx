@@ -3,24 +3,58 @@ import { useTranslation } from 'react-i18next';
 import type { EChartsCoreOption } from 'echarts/core';
 import { SectionPanel, Skeleton } from '@/design-system/ui';
 import { useMonthlyReport, useStatistics } from '../useVehicle';
+import { currencySymbol } from '../types';
 
 const EChartsWrapper = React.lazy(() => import('@/components/charts/EChartsWrapper'));
 const RouteMapCanvas = React.lazy(() => import('@/components/automotive/RouteMapCanvas'));
 
+/**
+ * Statistics, ledger style, mapped to the live /vehicle/statistics and
+ * /vehicle/report shapes (verified 2026-12-03):
+ *
+ * - `grouped` is [{ label: "2026", months: { "2026-11": {...}, "2026-12": {...} } }],
+ *   NOT a flat row list — the old view read r.distance_km off the year
+ *   row and plotted zeros. Monthly bars come from the months map.
+ * - Monthly efficiency is derived from the same month's API values
+ *   (total_kwh / total_km * 100); nothing is invented.
+ * - `efftemp` is { points: [{ t, e }] }, not [{ temp_c, efficiency… }].
+ * - `totals.cost100` exposes total_100km (¥16.44 in Demo); the old
+ *   `per_100km` field does not exist. `reev_breakeven` is null in Demo.
+ * - Monthly report reads `report.cur` / `report.prev` / `report.deltas`;
+ *   the old flat fields (distance_km, trips, cost…) do not exist.
+ */
 export function StatisticsReportView() {
   const { t } = useTranslation();
   const statsQuery = useStatistics(true);
   const [reportMonth, setReportMonth] = useState('');
   const reportQuery = useMonthlyReport(reportMonth, true);
 
+  const months = useMemo(() => {
+    const year = statsQuery.data?.grouped?.[0];
+    if (!year) return [];
+    return Object.entries(year.months || {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, m]) => ({
+        key,
+        label: m.label || key,
+        km: m.total_km ?? 0,
+        // kWh/100km from the month's own API values (kWh used / km driven).
+        eff:
+          m.total_km && m.total_kwh != null
+            ? (m.total_kwh / m.total_km) * 100
+            : null,
+        trips: m.trip_count ?? 0,
+        fuelL: m.total_fuel_l ?? 0,
+      }));
+  }, [statsQuery.data?.grouped]);
+
   const monthlyOption = useMemo<EChartsCoreOption | null>(() => {
-    const rows = statsQuery.data?.grouped || [];
-    if (!rows.length) return null;
+    if (!months.length) return null;
     return {
       grid: { left: 42, right: 42, top: 28, bottom: 26 },
       tooltip: { trigger: 'axis' },
       legend: { top: 0, textStyle: { fontSize: 11 } },
-      xAxis: { type: 'category', data: rows.map((r) => r.label || r.month || '') },
+      xAxis: { type: 'category', data: months.map((r) => r.label) },
       yAxis: [
         { type: 'value', name: 'km', splitLine: { lineStyle: { opacity: 0.2 } } },
         { type: 'value', name: 'kWh/100', splitLine: { show: false } },
@@ -29,8 +63,8 @@ export function StatisticsReportView() {
         {
           name: t('v2_journeys_distance'),
           type: 'bar',
-          itemStyle: { color: '#0D9488', borderRadius: [4, 4, 0, 0] },
-          data: rows.map((r) => r.distance_km ?? 0),
+          itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] },
+          data: months.map((r) => r.km),
         },
         {
           name: t('v2_journeys_efficiency'),
@@ -38,15 +72,21 @@ export function StatisticsReportView() {
           yAxisIndex: 1,
           smooth: true,
           itemStyle: { color: '#0284C7' },
-          data: rows.map((r) => r.efficiency_kwh_100km ?? null),
+          data: months.map((r) => (r.eff != null ? Number(r.eff.toFixed(1)) : null)),
         },
       ],
     };
-  }, [statsQuery.data?.grouped, t]);
+  }, [months, t]);
 
   const effTempOption = useMemo<EChartsCoreOption | null>(() => {
-    const pts = statsQuery.data?.efftemp || [];
-    if (!pts.length) return null;
+    const raw = statsQuery.data?.efftemp;
+    const pts = Array.isArray(raw)
+      ? raw.map((p) => [p.temp_c, p.efficiency_kwh_100km] as const)
+      : (raw?.points || []).map((p) => [p.t, p.e] as const);
+    const data = pts.filter(
+      (p): p is [number, number] => p[0] != null && p[1] != null,
+    );
+    if (!data.length) return null;
     return {
       grid: { left: 42, right: 20, top: 20, bottom: 26 },
       tooltip: { trigger: 'item' },
@@ -56,10 +96,8 @@ export function StatisticsReportView() {
         {
           type: 'scatter',
           symbolSize: 7,
-          itemStyle: { color: '#0D9488', opacity: 0.75 },
-          data: pts
-            .filter((p) => p.temp_c != null && p.efficiency_kwh_100km != null)
-            .map((p) => [p.temp_c, p.efficiency_kwh_100km]),
+          itemStyle: { color: '#2563eb', opacity: 0.75 },
+          data,
         },
       ],
     };
@@ -70,7 +108,9 @@ export function StatisticsReportView() {
   }
 
   const { totals, currency, is_reev } = statsQuery.data;
+  const sym = currencySymbol(currency);
   const rep = reportQuery.data?.report;
+  const cur = rep?.cur;
   const trackSegments = (reportQuery.data?.track || []).map((seg) =>
     seg.map((pt): [number, number] => (Array.isArray(pt) ? [pt[0], pt[1]] : [pt.lat, pt.lon])),
   );
@@ -85,31 +125,46 @@ export function StatisticsReportView() {
           </div>
         </SectionPanel>
         <SectionPanel className="!p-4">
-          <div className="text-xs text-ink-3">{t('v2_journeys_kpi_efficiency')}</div>
-          <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {totals.avg_efficiency != null ? `${totals.avg_efficiency.toFixed(1)} kWh/100` : '—'}
+          <div className="text-xs text-ink-3">{t('lp3_vehicle_total_kwh')}</div>
+          <div className="text-2xl font-semibold tabular-nums text-ev mt-1">
+            {totals.total_kwh_used != null ? `${totals.total_kwh_used.toFixed(1)} kWh` : '—'}
+          </div>
+          <div className="text-[11px] text-ink-3 mt-1">
+            {totals.total_regen_kwh != null
+              ? t('lp3_vehicle_regen', { kwh: totals.total_regen_kwh.toFixed(1) })
+              : ''}
           </div>
         </SectionPanel>
         <SectionPanel className="!p-4">
           <div className="text-xs text-ink-3">{t('v2_vehicle_cost_100km')}</div>
           <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {totals.cost100?.per_100km != null
-              ? `${currency}${totals.cost100.per_100km.toFixed(2)}`
-              : '—'}
+            {totals.cost100?.total_100km != null
+              ? `${sym}${totals.cost100.total_100km.toFixed(2)}`
+              : totals.cost100?.per_100km != null
+                ? `${sym}${totals.cost100.per_100km.toFixed(2)}`
+                : '—'}
           </div>
         </SectionPanel>
         <SectionPanel className="!p-4">
           <div className="text-xs text-ink-3">
-            {is_reev ? t('v2_vehicle_reev_breakeven') : t('v2_vehicle_v2l_total')}
+            {is_reev ? t('lp3_vehicle_reev_fuel') : t('v2_vehicle_v2l_total')}
           </div>
-          <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
+          <div className="text-2xl font-semibold tabular-nums text-fuel mt-1">
             {is_reev
-              ? totals.reev_breakeven?.breakeven_kwh_price != null
-                ? `${currency}${totals.reev_breakeven.breakeven_kwh_price.toFixed(2)}/kWh`
+              ? totals.reev_fuel?.total_l != null
+                ? `${totals.reev_fuel.total_l.toFixed(1)} L`
                 : '—'
               : totals.v2l_total_kwh != null
                 ? `${totals.v2l_total_kwh.toFixed(1)} kWh`
                 : '—'}
+          </div>
+          <div className="text-[11px] text-ink-3 mt-1">
+            {is_reev && totals.reev_fuel?.engine_l_100km != null
+              ? t('lp3_vehicle_engine_eff', {
+                  l: totals.reev_fuel.engine_l_100km.toFixed(1),
+                  km: totals.reev_fuel.engine_km != null ? totals.reev_fuel.engine_km.toFixed(0) : '—',
+                })
+              : ''}
           </div>
         </SectionPanel>
       </div>
@@ -152,21 +207,37 @@ export function StatisticsReportView() {
               <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
                 <div className="text-ink-3">{t('v2_journeys_distance')}</div>
                 <div className="text-base font-semibold text-ink-1 mt-0.5">
-                  {rep.distance_km != null ? `${rep.distance_km.toFixed(0)} km` : '—'}
+                  {cur?.total_km != null ? `${cur.total_km.toFixed(0)} km` : '—'}
                 </div>
+                {rep.deltas?.km?.pct != null && (
+                  <div className="text-ink-3 mt-0.5">
+                    {t('lp3_vehicle_vs_prev_month', { pct: rep.deltas.km.pct })}
+                  </div>
+                )}
               </div>
               <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
                 <div className="text-ink-3">{t('v2_journeys_kpi_trips')}</div>
-                <div className="text-base font-semibold text-ink-1 mt-0.5">{rep.trips ?? 0}</div>
+                <div className="text-base font-semibold text-ink-1 mt-0.5">{cur?.trip_count ?? 0}</div>
+                <div className="text-ink-3 mt-0.5">
+                  {cur?.avg_efficiency != null
+                    ? `${cur.avg_efficiency.toFixed(1)} kWh/100km`
+                    : ''}
+                </div>
               </div>
               <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
                 <div className="text-ink-3">{t('v2_energy_kpi_sessions')}</div>
-                <div className="text-base font-semibold text-ink-1 mt-0.5">{rep.charges ?? 0}</div>
+                <div className="text-base font-semibold text-ink-1 mt-0.5">{cur?.charge_count ?? 0}</div>
+                <div className="text-ink-3 mt-0.5">
+                  {cur?.charge_kwh != null ? `${cur.charge_kwh.toFixed(1)} kWh` : ''}
+                </div>
               </div>
               <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
-                <div className="text-ink-3">{t('v2_energy_kpi_spend')}</div>
-                <div className="text-base font-semibold text-ink-1 mt-0.5">
-                  {rep.cost != null ? `${currency}${rep.cost.toFixed(2)}` : '—'}
+                <div className="text-ink-3">{t('lp3_vehicle_refuel_month')}</div>
+                <div className="text-base font-semibold text-fuel mt-0.5">
+                  {cur?.refuel_l != null ? `${cur.refuel_l.toFixed(1)} L` : '—'}
+                </div>
+                <div className="text-ink-3 mt-0.5">
+                  {cur?.refuel_cost != null ? `${sym}${cur.refuel_cost.toFixed(2)}` : ''}
                 </div>
               </div>
             </div>

@@ -71,8 +71,16 @@ export function DiagnosticsView() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
           {(['fl', 'fr', 'rl', 'rr'] as const).map((pos) => {
             const item = data.tyres[pos];
+            // Demo seed leaves all four pressures null: show an explicit
+            // "not reported" state, never an empty badge or a bare "—".
             const tone =
-              item.status === 'alarm' ? 'danger' : item.status === 'low' ? 'charge' : 'ev';
+              item.status === 'alarm'
+                ? 'danger'
+                : item.status === 'low'
+                  ? 'charge'
+                  : item.status
+                    ? 'ev'
+                    : 'neutral';
             return (
               <div
                 key={pos}
@@ -81,14 +89,15 @@ export function DiagnosticsView() {
                 <div>
                   <div className="text-[11px] uppercase text-ink-3">{pos}</div>
                   <div className="text-lg font-semibold tabular-nums text-ink-1">
-                    {item.bar != null ? `${item.bar.toFixed(2)} bar` : '—'}
+                    {item.bar != null ? `${item.bar.toFixed(2)} bar` : t('lp3_vehicle_not_reported')}
                   </div>
                 </div>
-                <Badge tone={tone}>{item.status}</Badge>
+                <Badge tone={tone}>{item.status ?? t('lp3_vehicle_no_data')}</Badge>
               </div>
             );
           })}
         </div>
+        <p className="text-[11px] text-ink-3 -mt-1 mb-1">{t('lp3_vehicle_tyre_note')}</p>
 
         {tyreChartOption ? (
           <Suspense fallback={<Skeleton className="h-48 w-full" />}>
@@ -99,7 +108,7 @@ export function DiagnosticsView() {
         )}
       </SectionPanel>
 
-      {/* V2L + System Info + Missed Charges */}
+      {/* Vehicle identity + System Info + Missed Charges */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <SectionPanel
           title={t('v2_vehicle_system_info')}
@@ -116,15 +125,54 @@ export function DiagnosticsView() {
         >
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
+              <div className="text-ink-3">{t('lp3_vehicle_identity')}</div>
+              <div className="text-base font-semibold tabular-nums text-ink-1 mt-0.5">
+                {data.vehicle?.car_type || '—'}
+                {data.vehicle?.year ? ` · ${data.vehicle.year}` : ''}
+              </div>
+              <div className="text-ink-3 mt-0.5">
+                {(data.system_info?.vin_masked as string) || '—'}
+                {typeof data.system_info?.battery_kwh === 'number'
+                  ? ` · ${(data.system_info.battery_kwh as number).toFixed(1)} kWh`
+                  : ''}
+              </div>
+            </div>
+            <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
               <div className="text-ink-3">{t('v2_vehicle_db_size')}</div>
               <div className="text-base font-semibold tabular-nums text-ink-1 mt-0.5">
                 {data.db_size_mb} MB
+              </div>
+              <div className="text-ink-3 mt-0.5">
+                {typeof data.system_info?.last_poll_age_min === 'number'
+                  ? t('lp3_vehicle_last_poll_min', {
+                      min: Math.round(data.system_info.last_poll_age_min as number),
+                    })
+                  : ''}
               </div>
             </div>
             <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
               <div className="text-ink-3">{t('v2_vehicle_v2l_7d')}</div>
               <div className="text-base font-semibold tabular-nums text-ink-1 mt-0.5">
-                {data.v2l?.total_kwh != null ? `${data.v2l.total_kwh.toFixed(1)} kWh` : '—'}
+                {data.v2l?.energy_wh != null
+                  ? `${(data.v2l.energy_wh / 1000).toFixed(1)} kWh`
+                  : t('lp3_vehicle_not_reported')}
+              </div>
+              <div className="text-ink-3 mt-0.5">
+                {data.v2l?.ever_used ? t('lp3_vehicle_v2l_used') : t('lp3_vehicle_v2l_never')}
+              </div>
+            </div>
+            <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
+              <div className="text-ink-3">{t('lp3_vehicle_data_span')}</div>
+              <div className="text-base font-semibold tabular-nums text-ink-1 mt-0.5">
+                {(data.system_info?.positions_span as string) || t('lp3_vehicle_not_reported')}
+              </div>
+              <div className="text-ink-3 mt-0.5">
+                {typeof data.system_info?.counts === 'object' && data.system_info.counts !== null
+                  ? t('lp3_vehicle_counts', {
+                      trips: (data.system_info.counts as Record<string, unknown>).trips ?? '—',
+                      charges: (data.system_info.counts as Record<string, unknown>).charges ?? '—',
+                    })
+                  : ''}
               </div>
             </div>
           </div>

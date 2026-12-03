@@ -1,9 +1,53 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Plus, Trash2, Wrench } from 'lucide-react';
+import {
+  BatteryCharging,
+  Car,
+  Cog,
+  Disc,
+  Droplets,
+  Plus,
+  Trash2,
+  Wind,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react';
 import { Badge, Button, SectionPanel, Skeleton } from '@/design-system/ui';
 import { useMaintenance, useMaintenanceMutations } from '../useVehicle';
+import { currencySymbol } from '../types';
+
+/**
+ * Maintenance ledger, mapped to the live /vehicle/maintenance shape
+ * (verified 2026-12-03):
+ *
+ * - Service items live in `maint.rows` (not `maint.items`), each with
+ *   `km_pct` / `time_pct` (either may be null — progress is whichever
+ *   is present, max of both when both exist), `next_text`,
+ *   `interval_text`, `last_text`. The old view read `items`/`pct`/
+ *   `remaining_km` and rendered nothing.
+ * - `maint.summary` is { overdue, soon, ok, total } (Demo: 13/13 ok).
+ * - `tyres` is null in Demo (no tyre sets registered) — show an explicit
+ *   empty state, never crash on tyres.summer_km.
+ * - `currency` is an object { symbol: "¥", … }, not a string.
+ * - The backend ships an emoji per row (`icon: "🔧"` etc.). The ledger
+ *   never renders it: category/service_type map to linear lucide icons
+ *   below (see maintenanceIcon). The emoji string is ignored on purpose.
+ */
+function maintenanceIcon(row: { category?: string; service_type: string }): LucideIcon {
+  const key = row.service_type;
+  if (key.includes('battery')) return BatteryCharging;
+  if (key.includes('coolant')) return Droplets;
+  if (key.includes('brake')) return Disc;
+  if (key.includes('cabin_filter') || key.includes('air_filter')) return Wind;
+  if (key.includes('tyre') || key.includes('tire')) return Car;
+  if (key.includes('engine') || key.includes('spark') || key.includes('fuel_filter')) return Cog;
+  if (row.category === '冷却系统') return Droplets;
+  if (row.category === '制动系统') return Disc;
+  if (row.category === '动力电池') return BatteryCharging;
+  if (row.category === '空调系统') return Wind;
+  return Wrench;
+}
 
 export function MaintenanceView() {
   const { t } = useTranslation();
@@ -25,24 +69,54 @@ export function MaintenanceView() {
   }
 
   const { maint, tyres, registry, event_kinds, dist_unit, currency, today } = query.data;
+  const sym = currencySymbol(currency);
+  const rows = maint.rows || [];
+  const summary = maint.summary || { overdue: 0, soon: 0, ok: rows.length, total: rows.length };
 
   return (
     <div className="space-y-4">
+      {/* Summary strip */}
+      <div className="grid grid-cols-3 gap-3">
+        <SectionPanel className="!p-4">
+          <div className="text-xs text-ink-3">{t('lp3_vehicle_maint_total')}</div>
+          <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
+            {summary.total ?? rows.length}
+          </div>
+        </SectionPanel>
+        <SectionPanel className="!p-4">
+          <div className="text-xs text-ink-3">{t('lp3_vehicle_maint_ok')}</div>
+          <div className="text-2xl font-semibold tabular-nums text-ev mt-1">
+            {summary.ok ?? 0}
+          </div>
+        </SectionPanel>
+        <SectionPanel className="!p-4">
+          <div className="text-xs text-ink-3">{t('lp3_vehicle_maint_due')}</div>
+          <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
+            {(summary.overdue ?? 0) + (summary.soon ?? 0)}
+          </div>
+        </SectionPanel>
+      </div>
+
       {/* Service Packs */}
       <SectionPanel title={t('v2_vehicle_service_packs')}>
         <div className="space-y-3">
-          {maint.items.map((item) => {
-            const pct = Math.min(100, Math.max(0, item.pct ?? 0));
+          {rows.map((item) => {
+            const pct = Math.min(
+              100,
+              Math.max(0, Math.max(item.km_pct ?? 0, item.time_pct ?? 0)),
+            );
+            const due = item.status !== 'ok' || (maint.attention || []).includes(item.service_type);
+            const Icon = maintenanceIcon(item);
             return (
               <div
-                key={item.key}
+                key={item.service_type}
                 className="rounded-xl bg-subtle border border-border-subtle p-3 space-y-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Wrench className="w-4 h-4 text-brand" />
+                    <Icon className="w-4 h-4 text-ink-2 shrink-0" strokeWidth={1.75} />
                     <span className="text-sm font-medium text-ink-1">{item.label}</span>
-                    {item.due && <Badge tone="charge">{t('v2_vehicle_due')}</Badge>}
+                    {due && <Badge tone="charge">{t('v2_vehicle_due')}</Badge>}
                   </div>
                   <div className="flex items-center gap-2">
                     <Button
@@ -50,7 +124,7 @@ export function MaintenanceView() {
                       variant="secondary"
                       onClick={() =>
                         mutations.logService.mutate(
-                          { service_type: item.key, date: today },
+                          { service_type: item.service_type, date: today },
                           { onSuccess: () => toast.success(t('v2_saved')) },
                         )
                       }
@@ -62,7 +136,7 @@ export function MaintenanceView() {
                         size="sm"
                         variant="ghost"
                         onClick={() =>
-                          mutations.unlogService.mutate(item.key, {
+                          mutations.unlogService.mutate(item.service_type, {
                             onSuccess: () => toast.success(t('v2_saved')),
                           })
                         }
@@ -74,18 +148,15 @@ export function MaintenanceView() {
                 </div>
                 <div className="h-1.5 rounded-full bg-primary overflow-hidden">
                   <div
-                    className={`h-full rounded-full ${item.due ? 'bg-[var(--signal-charge)]' : 'bg-brand'}`}
+                    className={`h-full rounded-full ${due ? 'bg-[var(--signal-charge)]' : 'bg-brand'}`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <div className="flex justify-between text-[11px] text-ink-3 tabular-nums">
-                  <span>
-                    {item.remaining_km != null
-                      ? `${Math.round(item.remaining_km)} ${dist_unit}`
-                      : ''}
-                  </span>
-                  <span>
-                    {item.remaining_days != null ? `${item.remaining_days} d` : ''}
+                <div className="flex justify-between gap-2 text-[11px] text-ink-3 tabular-nums">
+                  <span>{item.next_text || ''}</span>
+                  <span className="text-right">
+                    {item.interval_text || ''}
+                    {item.last_text ? ` · ${item.last_text}` : ''}
                   </span>
                 </div>
               </div>
@@ -127,23 +198,36 @@ export function MaintenanceView() {
               {t('v2_save')}
             </Button>
           </div>
+          <p className="text-[11px] text-ink-3 mt-3 tabular-nums">
+            {maint.baseline_date
+              ? t('lp3_vehicle_baseline_from', {
+                  date: maint.baseline_date,
+                  km: maint.baseline_km_input != null ? Math.round(maint.baseline_km_input) : '—',
+                })
+              : ''}
+            {maint.current_km_disp ? ` · ${t('lp3_vehicle_current_km', { km: maint.current_km_disp })}` : ''}
+          </p>
         </SectionPanel>
 
         <SectionPanel title={t('v2_vehicle_tyre_sets')}>
-          <div className="grid grid-cols-2 gap-3 text-xs tabular-nums">
-            <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
-              <div className="text-ink-3">{t('v2_vehicle_summer_tyres')}</div>
-              <div className="text-base font-semibold text-ink-1 mt-0.5">
-                {tyres.summer_km != null ? `${Math.round(tyres.summer_km)} ${dist_unit}` : '—'}
+          {tyres == null ? (
+            <p className="text-xs text-ink-3 py-2">{t('lp3_vehicle_tyre_sets_none')}</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 text-xs tabular-nums">
+              <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
+                <div className="text-ink-3">{t('v2_vehicle_summer_tyres')}</div>
+                <div className="text-base font-semibold text-ink-1 mt-0.5">
+                  {tyres.summer_km != null ? `${Math.round(tyres.summer_km)} ${dist_unit}` : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
+                <div className="text-ink-3">{t('v2_vehicle_winter_tyres')}</div>
+                <div className="text-base font-semibold text-ink-1 mt-0.5">
+                  {tyres.winter_km != null ? `${Math.round(tyres.winter_km)} ${dist_unit}` : '—'}
+                </div>
               </div>
             </div>
-            <div className="rounded-xl bg-subtle p-3 border border-border-subtle">
-              <div className="text-ink-3">{t('v2_vehicle_winter_tyres')}</div>
-              <div className="text-base font-semibold text-ink-1 mt-0.5">
-                {tyres.winter_km != null ? `${Math.round(tyres.winter_km)} ${dist_unit}` : '—'}
-              </div>
-            </div>
-          </div>
+          )}
         </SectionPanel>
       </div>
 
@@ -177,7 +261,7 @@ export function MaintenanceView() {
           <input
             type="number"
             step="0.01"
-            placeholder={currency}
+            placeholder={sym}
             value={evForm.cost}
             onChange={(e) => setEvForm((f) => ({ ...f, cost: e.target.value }))}
             className="h-8 px-2 rounded-lg bg-primary border border-border-subtle text-xs text-ink-1"
@@ -226,7 +310,7 @@ export function MaintenanceView() {
                   <span className="text-ink-3 ml-2 tabular-nums">
                     {ev.date}
                     {ev.km != null ? ` · ${Math.round(ev.km)} ${dist_unit}` : ''}
-                    {ev.cost != null ? ` · ${currency}${ev.cost.toFixed(2)}` : ''}
+                    {ev.cost != null ? ` · ${sym}${ev.cost.toFixed(2)}` : ''}
                   </span>
                   {ev.note && <div className="text-ink-3 mt-0.5">{ev.note}</div>}
                 </div>
