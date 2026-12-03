@@ -23,7 +23,7 @@ import { TripDetailPanel } from './TripDetailPanel';
 import { TripLedgerCard } from './TripLedgerCard';
 
 interface BootstrapMeta {
-  preferences?: { units?: UnitSystem };
+  preferences?: { units?: UnitSystem; currency?: { symbol?: string } };
 }
 
 /**
@@ -133,6 +133,7 @@ export function TripsView() {
       <PeriodStats
         units={units}
         isReev={Boolean(summaryQuery.data?.is_reev)}
+        currencySymbol={bootstrap.data?.preferences?.currency?.symbol}
         period={period}
         onPeriodChange={handlePeriodChange}
       />

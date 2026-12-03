@@ -35,6 +35,16 @@ export interface TripListItem {
   one_pedal?: number | null;
   note?: string | null;
   merged_count?: number;
+  /** Electric cost line, as the list endpoint returns it: the trip's
+   *  energy priced from the battery's paid stock / blended rate (an
+   *  allocation, not a metered payment). The DETAIL endpoint additionally
+   *  returns it summed with fuel_cost as `cost_total`; the list does not,
+   *  so the frontend sums the two lines itself — same formula as
+   *  db_reader.get_trip_detail. */
+  cost?: number | null;
+  /** Fuel cost line (REEV engine trips): litres × the tank's blended
+   *  price at trip start. Null until a refuel has been logged. */
+  fuel_cost?: number | null;
   cost_total?: number | null;
   fuel_used_l?: number | null;
   ec_stable?: number | null;

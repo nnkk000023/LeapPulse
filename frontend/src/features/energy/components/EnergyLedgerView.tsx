@@ -25,6 +25,14 @@ const EChartsWrapper = React.lazy(() => import('@/components/charts/EChartsWrapp
  * power series max), falling back to the list's max_power_kw. Nothing is
  * estimated or fabricated.
  *
+ * Peak labelling (verified 2026-12-03): in production the recorder stores
+ * max_power_kw as the max of the live power frames — a MEASURED peak. The
+ * Demo seed instead wrote the HPC session's nominal rate (110 kW) into
+ * that field while its own sampled curve peaks at 90.8 kW. So when a
+ * curve exists, its max is shown as 实测峰值 (measured peak) and a list
+ * value that disagrees materially is shown separately as 标称上限
+ * (nominal limit) — never merged into one ambiguous "peak".
+ *
  * Fuel detail is deliberately plain — time, litres, unit price, amount —
  * no power curve is faked for a fuel purchase.
  */
@@ -57,10 +65,19 @@ function ChargeExpanded({ charge, symbol }: { charge: ChargeItem; symbol: string
     (charge.ended_at
       ? Math.round((new Date(charge.ended_at).getTime() - new Date(charge.started_at).getTime()) / 60000)
       : null);
-  const peakKw = useMemo(() => {
+  const peak = useMemo(() => {
     const pts = (curve?.power || []).filter((v): v is number => v != null);
-    if (pts.length > 0) return Math.max(...pts);
-    return charge.max_power_kw ?? null;
+    if (pts.length > 0) {
+      const measured = Math.max(...pts);
+      const nominal = charge.max_power_kw ?? null;
+      return {
+        measured,
+        // The list field only earns a separate row when it materially
+        // disagrees with the measured curve peak (see header note).
+        nominal: nominal != null && Math.abs(nominal - measured) > Math.max(1, measured * 0.05) ? nominal : null,
+      };
+    }
+    return { measured: charge.max_power_kw ?? null, nominal: null };
   }, [curve, charge.max_power_kw]);
   const avgKw =
     curve?.facts?.avg_kw ??
@@ -137,7 +154,18 @@ function ChargeExpanded({ charge, symbol }: { charge: ChargeItem; symbol: string
           : '—',
     },
     { label: t('lp3_charge_avg_power'), value: avgKw != null ? `${formatNumber(avgKw, 1)} kW` : '—' },
-    { label: t('lp3_charge_peak_power'), value: peakKw != null ? `${formatNumber(peakKw, 1)} kW` : '—' },
+    {
+      label: t('lp3_charge_peak_measured'),
+      value: peak.measured != null ? `${formatNumber(peak.measured, 1)} kW` : '—',
+    },
+    ...(peak.nominal != null
+      ? [
+          {
+            label: t('lp3_charge_peak_nominal'),
+            value: `${formatNumber(peak.nominal, 1)} kW`,
+          },
+        ]
+      : []),
     {
       label: t('lp3_fuel_amount'),
       value: charge.cost != null ? `${symbol}${formatNumber(charge.cost, 2)}` : '—',

@@ -15,9 +15,10 @@ import type { TripListItem } from '@/features/journeys/types';
  * local date range), so overview numbers can always be reconciled with the
  * trip list. Per-trip energy is derived from the API's own fields
  * (distance × efficiency / 100) because the endpoint returns
- * energy_used_kwh = null; cost_total is likewise null in current data, so
- * cost is intentionally NOT shown here — TODO(cost): show period cost once
- * the backend returns per-trip or per-period cost consistently.
+ * energy_used_kwh = null. Period cost sums the per-trip cost lines the
+ * list DOES return (`cost` + `fuel_cost`, the detail endpoint's cost_total
+ * formula) and is labelled an estimate: it allocates consumed energy at
+ * blended rates, unlike the Energy ledger's per-session payments.
  */
 export type PeriodKey = 'week' | 'month' | 'year' | 'total';
 
@@ -42,6 +43,15 @@ export interface PeriodAggregate {
   energyKwh: number;
   fuelL: number;
   avgEff: number | null;
+  /** Sum of per-trip cost totals (allocation estimate); null when no
+   *  trip in the period carries any cost line. */
+  costTotal: number | null;
+}
+
+export function tripCostTotal(tr: TripListItem): number | null {
+  if (tr.cost_total != null) return tr.cost_total;
+  const parts = [tr.cost, tr.fuel_cost].filter((v): v is number => v != null);
+  return parts.length > 0 ? parts.reduce((a, b) => a + b, 0) : null;
 }
 
 export function aggregateTrips(trips: TripListItem[]): PeriodAggregate {
@@ -50,6 +60,7 @@ export function aggregateTrips(trips: TripListItem[]): PeriodAggregate {
   let fuelL = 0;
   let effWeighted = 0;
   let effKm = 0;
+  let costTotal: number | null = null;
   for (const tr of trips) {
     const d = tr.distance_km || 0;
     km += d;
@@ -59,6 +70,8 @@ export function aggregateTrips(trips: TripListItem[]): PeriodAggregate {
       effKm += d;
     }
     fuelL += tr.fuel_used_l || 0;
+    const c = tripCostTotal(tr);
+    if (c != null) costTotal = (costTotal ?? 0) + c;
   }
   return {
     trips: trips.length,
@@ -66,6 +79,7 @@ export function aggregateTrips(trips: TripListItem[]): PeriodAggregate {
     energyKwh,
     fuelL,
     avgEff: effKm > 0 ? effWeighted / effKm : null,
+    costTotal: costTotal != null ? Math.round(costTotal * 100) / 100 : null,
   };
 }
 
@@ -86,11 +100,14 @@ export function usePeriodTrips(period: PeriodKey) {
 export function PeriodStats({
   units,
   isReev,
+  currencySymbol,
   period: periodProp,
   onPeriodChange,
 }: {
   units: UnitSystem;
   isReev: boolean;
+  /** Optional currency symbol for the period-cost footer row. */
+  currencySymbol?: string;
   /** Optional controlled mode (Journeys page links the period to its trip
    *  list below, same range + same endpoint = same calibre). The overview
    *  uses the uncontrolled default. */
@@ -194,6 +211,19 @@ export function PeriodStats({
             </div>
             <div className="text-[11px] text-ink-3">{t('lp3_stat_avg_trip_hint')}</div>
           </div>
+        </div>
+      )}
+
+      {!query.isLoading && agg?.costTotal != null && (
+        <div className="px-4 sm:px-5 py-2.5 border-t border-border-subtle flex items-center justify-between gap-3">
+          <span className="text-[11px] text-ink-3">{t('lp3_period_cost_note')}</span>
+          <span className="text-sm font-semibold text-ink-1 lp-num">
+            <span className="mr-1.5 text-[10px] font-medium text-ink-3">
+              {t('lp3_cost_estimate')}
+            </span>
+            {currencySymbol ?? ''}
+            {formatNumber(agg.costTotal, 2)}
+          </span>
         </div>
       )}
     </section>

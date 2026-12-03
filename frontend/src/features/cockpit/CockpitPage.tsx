@@ -163,7 +163,7 @@ export function CockpitPage() {
       <WeatherStage vehicle={vehicle} status={status} units={units} positionLabel={positionLabel} />
 
       {/* 2 — Period statistics (week / month / year / total) */}
-      <PeriodStats units={units} isReev={isReev} />
+      <PeriodStats units={units} isReev={isReev} currencySymbol={currency?.symbol} />
 
       {/* 3 — Recent trip cards */}
       <RecentTripCards units={units} lang={lang} />

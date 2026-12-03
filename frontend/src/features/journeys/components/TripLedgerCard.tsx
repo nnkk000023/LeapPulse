@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { MapPin } from 'lucide-react';
 import { formatDistance, formatDuration, formatNumber, type UnitSystem } from '@/lib/formatters';
+import { tripCostTotal } from '@/features/cockpit/components/PeriodStats';
 import type { TripListItem } from '../types';
 
 /**
@@ -17,9 +18,14 @@ import type { TripListItem } from '../types';
  *   3. Distance (primary number), duration, average speed.
  *   4. Total energy split: electricity kWh in ledger blue, fuel L in
  *      ledger orange (omitted entirely for pure-electric trips);
- *      efficiency alongside. Cost appears only when the API returns
- *      cost_total — it is null/absent in current data, so no cost is
- *      fabricated here. TODO(cost): backend per-trip cost.
+ *      efficiency alongside. Cost: the list endpoint returns the two
+ *      cost lines separately (`cost` = electricity priced from the
+ *      battery's paid stock / blended rate; `fuel_cost` = litres × the
+ *      tank's blended price) — the total below sums them with exactly
+ *      the formula the detail endpoint uses for `cost_total`. It is an
+ *      ALLOCATION estimate (labelled 估算）, not a metered payment: the
+ *      per-session cash view lives in the Energy ledger. Nothing shows
+ *      when both lines are null.
  *
  * Energy is derived from the API's own fields (distance × efficiency)
  * because the list endpoint returns energy_used_kwh = null.
@@ -64,6 +70,9 @@ export function TripLedgerCard({
       : null);
   const avgSpeed =
     trip.distance_km && trip.duration_min ? trip.distance_km / (trip.duration_min / 60) : null;
+  // Same formula as the backend detail's cost_total (shared helper).
+  const costTotalRaw = tripCostTotal(trip);
+  const costTotal = costTotalRaw != null ? Math.round(costTotalRaw * 100) / 100 : null;
   const when = trip.started_at
     ? new Intl.DateTimeFormat(lang, {
         month: 'short',
@@ -144,9 +153,12 @@ export function TripLedgerCard({
               ? `${formatNumber(trip.efficiency_kwh_100km, 1)} kWh/100km`
               : ''}
           </span>
-          {trip.cost_total != null && (
+          {costTotal != null && (
             <span className="ml-auto font-semibold text-ink-1">
-              {formatNumber(trip.cost_total, 2)}
+              <span className="mr-1 text-[10px] font-medium text-ink-3">
+                {t('lp3_cost_estimate')}
+              </span>
+              {formatNumber(costTotal, 2)}
             </span>
           )}
         </div>
