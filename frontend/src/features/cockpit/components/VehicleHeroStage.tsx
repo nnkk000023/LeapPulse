@@ -23,9 +23,12 @@ import type { CockpitStatus, CockpitVehicle } from '../types';
 interface VehicleHeroStageProps {
   vehicle: CockpitVehicle | null;
   status: CockpitStatus | null;
+  /** LeapPulse 3.0: render only status badges + quick-control dock.
+   *  The vehicle visual now lives in the WeatherStage on the overview. */
+  compact?: boolean;
 }
 
-export function VehicleHeroStage({ vehicle, status }: VehicleHeroStageProps) {
+export function VehicleHeroStage({ vehicle, status, compact = false }: VehicleHeroStageProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const activeVehicleId = useUiStore((s) => s.activeVehicleId);
@@ -140,7 +143,9 @@ export function VehicleHeroStage({ vehicle, status }: VehicleHeroStageProps) {
         )}
       </div>
 
-      {/* Vehicle Image / Fallback Silhouette */}
+      {/* Vehicle Image / Fallback Silhouette (hidden in compact mode — the
+          WeatherStage owns the vehicle visual on the 3.0 overview) */}
+      {!compact && (
       <div className="relative flex items-center justify-center min-h-[176px] py-2">
         {vehicle?.has_picture && picUrl && !imgFailed ? (
           <img
@@ -160,6 +165,7 @@ export function VehicleHeroStage({ vehicle, status }: VehicleHeroStageProps) {
           </div>
         )}
       </div>
+      )}
 
       {/* Quick 4-Action Control Dock */}
       <div className="grid grid-cols-4 gap-2 pt-2 border-t border-border-subtle">

@@ -6,9 +6,9 @@ export type BadgeTone = 'neutral' | 'brand' | 'ev' | 'charge' | 'fuel' | 'cool' 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'bg-subtle text-ink-2 border-border-subtle',
   brand: 'bg-brand-soft text-brand border-transparent',
-  ev: 'bg-emerald-500/12 text-[var(--signal-ev)] border-transparent',
-  charge: 'bg-amber-500/14 text-[var(--signal-charge)] border-transparent',
-  fuel: 'bg-orange-500/12 text-[var(--signal-fuel)] border-transparent',
+  ev: 'bg-ev-soft text-ev border-transparent',
+  charge: 'bg-amber-500/14 text-[var(--ledger-warn)] border-transparent',
+  fuel: 'bg-fuel-soft text-fuel border-transparent',
   cool: 'bg-sky-500/12 text-[var(--signal-cool)] border-transparent',
   danger: 'bg-rose-500/12 text-[var(--signal-danger)] border-transparent',
 };

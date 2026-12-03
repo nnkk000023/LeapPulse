@@ -1,54 +1,154 @@
-/* LeapPulse 2.0 Design System Tokens — Ceramic Light-First */
+/* LeapPulse 3.0 Design System Tokens — 「清晰账本 / Clear Ledger」
+ *
+ * Design language (confirmed with Alan, 2026-12-03):
+ *   - Data-first ledger: neutral light-grey canvas, white cards, small radii,
+ *     tabular (monospaced-figure) numbers everywhere data appears.
+ *   - Energy semantics are FIXED across the whole product:
+ *       electricity = blue  (--ledger-ev)
+ *       fuel        = orange (--ledger-fuel)
+ *     Never use these two colours for anything else.
+ *   - Icons are linear (lucide, strokeWidth 1.75). No emoji in UI.
+ *   - Legacy variable names (--surface-*, --ink-*, --accent-brand, --signal-*)
+ *     are kept as aliases so the not-yet-migrated pages keep working; new code
+ *     should prefer the --ledger-* / --lp-* names.
+ */
 
 :root,
 html[data-theme="light"] {
   color-scheme: light;
-  --surface-canvas: #f6f7f9;
-  --surface-primary: #ffffff;
-  --surface-subtle: #f0f2f6;
-  --surface-elevated: #ffffff;
 
-  --border-subtle: #e6e9ef;
-  --border-strong: #cbd5e1;
+  /* ── Ledger surfaces ─────────────────────────────── */
+  --ledger-canvas: #f3f4f6; /* neutral light-grey page background */
+  --ledger-card: #ffffff; /* card surface */
+  --ledger-card-muted: #f8f9fb; /* inset / zebra surface inside a card */
+  --ledger-overlay: rgba(255, 255, 255, 0.72); /* translucent bar over the weather stage */
 
-  --ink-primary: #0f172a;
-  --ink-secondary: #475569;
-  --ink-muted: #64748b;
+  /* ── Ledger ink ──────────────────────────────────── */
+  --ledger-ink-1: #111827; /* primary numbers & headings */
+  --ledger-ink-2: #4b5563; /* secondary text */
+  --ledger-ink-3: #9ca3af; /* labels, captions */
 
-  --accent-brand: #0d9488;
-  --accent-brand-soft: rgba(13, 148, 136, 0.1);
+  /* ── Ledger lines ────────────────────────────────── */
+  --ledger-border: #e5e7eb;
+  --ledger-border-strong: #d1d5db;
 
-  --signal-ev: #059669;
-  --signal-charge: #d97706;
-  --signal-fuel: #ea580c;
-  --signal-cool: #0284c7;
-  --signal-danger: #dc2626;
+  /* ── Energy semantics (FIXED meaning, whole product) ── */
+  --ledger-ev: #2563eb; /* electricity — blue */
+  --ledger-ev-soft: rgba(37, 99, 235, 0.1);
+  --ledger-fuel: #ea580c; /* fuel — orange */
+  --ledger-fuel-soft: rgba(234, 88, 12, 0.1);
 
-  --shadow-elevated: 0 4px 20px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
+  /* ── Functional signals (never for energy) ──────── */
+  --ledger-ok: #16a34a;
+  --ledger-warn: #d97706;
+  --ledger-danger: #dc2626;
+  --ledger-info: #0284c7;
+
+  /* ── Brand (UI chrome only, not data) ────────────── */
+  --ledger-brand: #111827; /* near-black: selected pills / primary buttons */
+  --ledger-brand-soft: rgba(17, 24, 39, 0.06);
+  --ledger-on-brand: #ffffff;
+
+  /* ── Radius scale (small radii = ledger feel) ────── */
+  --lp-radius-xs: 6px;
+  --lp-radius-sm: 8px;
+  --lp-radius-md: 12px; /* default card radius */
+  --lp-radius-lg: 16px; /* hero / stage */
+  --lp-radius-full: 999px;
+
+  /* ── Spacing scale (4px base) ────────────────────── */
+  --lp-space-1: 4px;
+  --lp-space-2: 8px;
+  --lp-space-3: 12px;
+  --lp-space-4: 16px;
+  --lp-space-5: 20px;
+  --lp-space-6: 24px;
+  --lp-space-8: 32px;
+
+  /* ── Shadows (flat ledger: one soft card shadow) ─── */
+  --lp-shadow-card: 0 1px 2px rgba(17, 24, 39, 0.05);
+  --lp-shadow-raised: 0 4px 16px rgba(17, 24, 39, 0.08), 0 1px 3px rgba(17, 24, 39, 0.05);
+  --lp-shadow-stage: 0 8px 28px rgba(17, 24, 39, 0.1);
+
+  /* ── Typography ──────────────────────────────────── */
+  --lp-font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "HarmonyOS Sans SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  --lp-font-num:
+    "Inter", ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --lp-text-hero: 40px; /* stage headline numbers */
+  --lp-text-stat: 28px; /* period-stat numbers */
+  --lp-text-card: 20px; /* trip-card primary number */
+  --lp-text-body: 14px;
+  --lp-text-label: 11px;
+
+  /* ── Weather-stage skies (background only, never data) ── */
+  --lp-sky-sunny-top: #7db8f0;
+  --lp-sky-sunny-bottom: #dcefff;
+  --lp-sky-rain-top: #5b6b82;
+  --lp-sky-rain-bottom: #aeb9c6;
+  --lp-sky-storm-top: #333d52;
+  --lp-sky-storm-bottom: #79879c;
+
+  /* ── Legacy aliases (pages not yet migrated) ─────── */
+  --surface-canvas: var(--ledger-canvas);
+  --surface-primary: var(--ledger-card);
+  --surface-subtle: var(--ledger-card-muted);
+  --surface-elevated: var(--ledger-card);
+  --border-subtle: var(--ledger-border);
+  --border-strong: var(--ledger-border-strong);
+  --ink-primary: var(--ledger-ink-1);
+  --ink-secondary: var(--ledger-ink-2);
+  --ink-muted: var(--ledger-ink-3);
+  --accent-brand: var(--ledger-brand);
+  --accent-brand-soft: var(--ledger-brand-soft);
+  --signal-ev: var(--ledger-ev);
+  --signal-charge: var(--ledger-warn);
+  --signal-fuel: var(--ledger-fuel);
+  --signal-cool: var(--ledger-info);
+  --signal-danger: var(--ledger-danger);
+  --shadow-elevated: var(--lp-shadow-raised);
 }
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --surface-canvas: #0b0f17;
-  --surface-primary: #121826;
-  --surface-subtle: #1a2234;
-  --surface-elevated: #1e293b;
 
-  --border-subtle: rgba(148, 163, 184, 0.12);
-  --border-strong: rgba(148, 163, 184, 0.26);
+  --ledger-canvas: #0b0f17;
+  --ledger-card: #131926;
+  --ledger-card-muted: #1a2233;
+  --ledger-overlay: rgba(19, 25, 38, 0.72);
 
-  --ink-primary: #f8fafc;
-  --ink-secondary: #cbd5e1;
-  --ink-muted: #94a3b8;
+  --ledger-ink-1: #f9fafb;
+  --ledger-ink-2: #d1d5db;
+  --ledger-ink-3: #8b94a5;
 
-  --accent-brand: #14b8a6;
-  --accent-brand-soft: rgba(20, 184, 166, 0.15);
+  --ledger-border: rgba(156, 163, 175, 0.16);
+  --ledger-border-strong: rgba(156, 163, 175, 0.3);
 
-  --signal-ev: #34d399;
-  --signal-charge: #fbbf24;
-  --signal-fuel: #fb923c;
-  --signal-cool: #38bdf8;
-  --signal-danger: #f87171;
+  --ledger-ev: #60a5fa;
+  --ledger-ev-soft: rgba(96, 165, 250, 0.14);
+  --ledger-fuel: #fb923c;
+  --ledger-fuel-soft: rgba(251, 146, 60, 0.14);
 
-  --shadow-elevated: 0 8px 28px rgba(0, 0, 0, 0.42);
+  --ledger-ok: #4ade80;
+  --ledger-warn: #fbbf24;
+  --ledger-danger: #f87171;
+  --ledger-info: #38bdf8;
+
+  --ledger-brand: #f9fafb;
+  --ledger-brand-soft: rgba(249, 250, 251, 0.08);
+  --ledger-on-brand: #111827;
+
+  --lp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --lp-shadow-raised: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --lp-shadow-stage: 0 8px 28px rgba(0, 0, 0, 0.5);
+
+  --lp-sky-sunny-top: #1d4e79;
+  --lp-sky-sunny-bottom: #3d6b96;
+  --lp-sky-rain-top: #232c3d;
+  --lp-sky-rain-bottom: #46536a;
+  --lp-sky-storm-top: #141a28;
+  --lp-sky-storm-bottom: #39445c;
+
+  /* legacy aliases follow the ledger vars automatically (defined in :root) */
 }

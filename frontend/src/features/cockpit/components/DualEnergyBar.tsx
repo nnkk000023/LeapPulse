@@ -21,14 +21,9 @@ export function DualEnergyBar({ status, isReev, chargeLimit, units }: DualEnergy
   const combinedRange = convertDist(status?.combined_range_km, units);
   const unitLabel = distUnit(units);
 
-  const socFillColor =
-    soc == null
-      ? 'bg-border-strong'
-      : soc >= 50
-        ? 'bg-[var(--signal-ev)]'
-        : soc >= 20
-          ? 'bg-[var(--signal-charge)]'
-          : 'bg-[var(--signal-danger)]';
+  // 清晰账本: electricity is ALWAYS ledger blue, fuel ALWAYS orange —
+  // the colours carry meaning, they never encode state.
+  const socFillColor = soc == null ? 'bg-border-strong' : 'bg-ev';
 
   const charging = Boolean(status?.charging);
 

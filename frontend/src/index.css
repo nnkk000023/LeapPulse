@@ -13,6 +13,20 @@
   --color-ink-3: var(--ink-muted);
   --color-brand: var(--accent-brand);
   --color-brand-soft: var(--accent-brand-soft);
+  /* LeapPulse 3.0 「清晰账本」semantic colours — fixed meaning product-wide */
+  --color-ev: var(--ledger-ev);
+  --color-ev-soft: var(--ledger-ev-soft);
+  --color-fuel: var(--ledger-fuel);
+  --color-fuel-soft: var(--ledger-fuel-soft);
+  --color-ok: var(--ledger-ok);
+  --color-warn: var(--ledger-warn);
+  --color-danger: var(--ledger-danger);
+  --color-info: var(--ledger-info);
+  --color-on-brand: var(--ledger-on-brand);
+  --radius-ledger: var(--lp-radius-md);
+  --shadow-card: var(--lp-shadow-card);
+  --shadow-raised: var(--lp-shadow-raised);
+  --shadow-stage: var(--lp-shadow-stage);
 }
 
 @layer base {
@@ -43,6 +57,29 @@
 
 .lp-num {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Weather-stage ambient animations (background layer only — never data) */
+@keyframes lp-rain-fall {
+  0% { transform: translate3d(0, -12%, 0); opacity: 0; }
+  12% { opacity: 0.55; }
+  88% { opacity: 0.55; }
+  100% { transform: translate3d(-6%, 112%, 0); opacity: 0; }
+}
+@keyframes lp-cloud-drift {
+  0% { transform: translateX(-4%); }
+  100% { transform: translateX(5%); }
+}
+@keyframes lp-flash {
+  0%, 91%, 94.5%, 100% { opacity: 0; }
+  92%, 93.5% { opacity: 0.5; }
+}
+.lp-rain-layer { animation: lp-rain-fall 0.9s linear infinite; }
+.lp-cloud-layer { animation: lp-cloud-drift 26s ease-in-out infinite alternate; }
+.lp-flash-layer { animation: lp-flash 7s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .lp-rain-layer, .lp-cloud-layer, .lp-flash-layer { animation: none; }
 }
 
 .safe-bottom {

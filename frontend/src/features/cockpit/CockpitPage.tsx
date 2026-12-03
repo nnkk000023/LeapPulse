@@ -28,6 +28,9 @@ import { useCockpit } from './useCockpit';
 import { DualEnergyBar } from './components/DualEnergyBar';
 import { LinkHealthPill } from './components/LinkHealthPill';
 import { VehicleHeroStage } from './components/VehicleHeroStage';
+import { WeatherStage } from './components/WeatherStage';
+import { PeriodStats } from './components/PeriodStats';
+import { RecentTripCards } from './components/RecentTripCards';
 
 const RouteMapCanvas = React.lazy(() => import('@/components/automotive/RouteMapCanvas'));
 
@@ -40,6 +43,19 @@ interface BootstrapMeta {
   };
 }
 
+/**
+ * Overview (总览) — LeapPulse 3.0 sample room for the 「清晰账本」 design language.
+ *
+ * Layout, top → bottom (data-led, control secondary):
+ *   1. Weather stage (~40% of the first screen): draggable vehicle,
+ *      dynamic weather background, translucent EV/fuel/range bar.
+ *   2. Period statistics: week / month / year / total, same calibre as
+ *      the Journeys page (aggregated from /journeys/trips).
+ *   3. Recent trip cards (schematic trajectory, places, distance, energy).
+ *   4. Ledger detail row: energy detail (DualEnergyBar + telemetry),
+ *      last position map, last charge.
+ *   5. Quick controls (compact dock) — control stays secondary.
+ */
 export function CockpitPage() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'zh-CN' ? 'zh-CN' : 'en';
@@ -57,12 +73,14 @@ export function CockpitPage() {
 
   if (query.isLoading) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-72 w-full" />
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Skeleton className="h-64" />
-          <Skeleton className="h-64" />
+        <Skeleton className="h-[380px] w-full" />
+        <Skeleton className="h-36 w-full" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <Skeleton className="h-56" />
+          <Skeleton className="h-56" />
+          <Skeleton className="h-56" />
         </div>
       </div>
     );
@@ -71,6 +89,7 @@ export function CockpitPage() {
   const snap = query.data;
   const vehicle = snap?.vehicle ?? null;
   const status = snap?.status ?? null;
+  const isReev = Boolean(vehicle?.is_reev);
 
   const stateBadgeTone =
     status?.state === 'charging'
@@ -103,9 +122,14 @@ export function CockpitPage() {
     status?.tire_rr_bar,
   ].filter((v): v is number => v != null);
 
+  const positionLabel =
+    snap?.position?.lat != null && snap?.position?.lon != null
+      ? `${snap.position.lat.toFixed(4)}, ${snap.position.lon.toFixed(4)}`
+      : null;
+
   return (
-    <div className="space-y-6">
-      {/* Ambient Header */}
+    <div className="space-y-5">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-ink-1 truncate">
@@ -135,81 +159,21 @@ export function CockpitPage() {
         </div>
       </div>
 
-      {/* Unified Hero Stage (No excessive card nesting) */}
-      <section className="rounded-2xl border border-border-subtle bg-primary p-5 sm:p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          <div className="lg:col-span-5 lg:pr-6 lg:border-r lg:border-border-subtle">
-            <VehicleHeroStage vehicle={vehicle} status={status} />
-          </div>
+      {/* 1 — Weather stage */}
+      <WeatherStage vehicle={vehicle} status={status} units={units} positionLabel={positionLabel} />
 
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
-            <DualEnergyBar
-              status={status}
-              isReev={Boolean(vehicle?.is_reev)}
-              chargeLimit={snap?.charge_limit}
-              units={units}
-            />
+      {/* 2 — Period statistics (week / month / year / total) */}
+      <PeriodStats units={units} isReev={isReev} />
 
-            {/* Precision Telemetry Strip */}
-            <div className="pt-4 border-t border-border-subtle grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div>
-                <div className="text-[11px] text-ink-3 flex items-center gap-1">
-                  <Gauge className="w-3 h-3" />
-                  {t('odometer')}
-                </div>
-                <div className="text-sm font-semibold text-ink-1 lp-num mt-0.5">
-                  {formatDistance(status?.odometer_km, units, 0)}
-                </div>
-              </div>
+      {/* 3 — Recent trip cards */}
+      <RecentTripCards units={units} lang={lang} />
 
-              <div>
-                <div className="text-[11px] text-ink-3 flex items-center gap-1">
-                  <Thermometer className="w-3 h-3" />
-                  {t('inside_temp')}
-                </div>
-                <div className="text-sm font-semibold text-ink-1 lp-num mt-0.5">
-                  {formatTemp(status?.inside_temp, units, 0)}
-                  {status?.outside_temp != null && (
-                    <span className="text-xs font-normal text-ink-3">
-                      {' '}
-                      / {formatTemp(status.outside_temp, units, 0)}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[11px] text-ink-3">{t('battery_temp')}</div>
-                <div className="text-sm font-semibold text-ink-1 lp-num mt-0.5">
-                  {formatTemp(status?.battery_min_temp, units, 0)}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[11px] text-ink-3">{t('v2_tyres_summary')}</div>
-                <div
-                  className={`text-sm font-semibold lp-num mt-0.5 ${
-                    tyreAlarms ? 'text-[var(--signal-danger)]' : 'text-ink-1'
-                  }`}
-                >
-                  {tyreAlarms
-                    ? t('v2_tyre_alarm')
-                    : tyrePressures.length > 0
-                      ? formatPressure(Math.min(...tyrePressures), units)
-                      : '—'}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Active Charging or V2L Contextual Strip */}
+      {/* Active charging strip (kept from 2.0, ledger colours) */}
       {(Boolean(status?.charging) || Boolean(snap?.v2l?.active)) && (
-        <section className="rounded-2xl border border-amber-500/30 bg-amber-500/6 p-5 flex flex-wrap items-center justify-between gap-4">
+        <section className="rounded-[var(--lp-radius-md)] border border-border-subtle bg-primary shadow-[var(--lp-shadow-card)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-[var(--signal-charge)] flex items-center justify-center">
-              <BatteryCharging className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-[var(--lp-radius-sm)] bg-ev-soft text-ev flex items-center justify-center">
+              <BatteryCharging className="w-5 h-5" strokeWidth={1.75} />
             </div>
             <div>
               <div className="text-sm font-semibold text-ink-1">
@@ -234,21 +198,65 @@ export function CockpitPage() {
             ) : null}
             <Link
               to="/energy"
-              className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink-1"
             >
-              {t('v2_nav_energy')} <ArrowRight className="w-3.5 h-3.5" />
+              {t('v2_nav_energy')} <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
             </Link>
           </div>
         </section>
       )}
 
-      {/* Lower Dual Column: Live Location Map + Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* 4 — Ledger detail row: energy detail / position / last charge */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <SectionPanel className="lg:col-span-4" title={t('v2_battery_soc')}>
+          <DualEnergyBar status={status} isReev={isReev} chargeLimit={snap?.charge_limit} units={units} />
+          <div className="pt-4 mt-4 border-t border-border-subtle grid grid-cols-3 gap-3">
+            <div>
+              <div className="text-[11px] text-ink-3 flex items-center gap-1">
+                <Gauge className="w-3 h-3" strokeWidth={1.75} />
+                {t('odometer')}
+              </div>
+              <div className="text-sm font-semibold text-ink-1 lp-num mt-0.5">
+                {formatDistance(status?.odometer_km, units, 0)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-ink-3 flex items-center gap-1">
+                <Thermometer className="w-3 h-3" strokeWidth={1.75} />
+                {t('inside_temp')}
+              </div>
+              <div className="text-sm font-semibold text-ink-1 lp-num mt-0.5">
+                {formatTemp(status?.inside_temp, units, 0)}
+                {status?.outside_temp != null && (
+                  <span className="text-xs font-normal text-ink-3">
+                    {' '}
+                    / {formatTemp(status.outside_temp, units, 0)}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-ink-3">{t('v2_tyres_summary')}</div>
+              <div
+                className={`text-sm font-semibold lp-num mt-0.5 ${
+                  tyreAlarms ? 'text-[var(--ledger-danger)]' : 'text-ink-1'
+                }`}
+              >
+                {tyreAlarms
+                  ? t('v2_tyre_alarm')
+                  : tyrePressures.length > 0
+                    ? formatPressure(Math.min(...tyrePressures), units)
+                    : '—'}
+              </div>
+            </div>
+          </div>
+        </SectionPanel>
+
         <SectionPanel
-          className="lg:col-span-6"
+          className="lg:col-span-5"
           title={
             <span className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-brand" />
+              <MapPin className="w-4 h-4 text-ev" strokeWidth={1.75} />
               {t('last_position')}
             </span>
           }
@@ -260,113 +268,85 @@ export function CockpitPage() {
           action={
             <Link
               to="/control?tab=navigation"
-              className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink-1"
             >
-              <Compass className="w-3.5 h-3.5" />
+              <Compass className="w-3.5 h-3.5" strokeWidth={1.75} />
               {t('nav_navigation')}
             </Link>
           }
         >
           {snap?.position?.lat != null && snap?.position?.lon != null ? (
-            <Suspense fallback={<Skeleton className="h-[260px] w-full" />}>
+            <Suspense fallback={<Skeleton className="h-[240px] w-full" />}>
               <RouteMapCanvas
                 region={region}
                 carPosition={{ lat: snap.position.lat, lon: snap.position.lon }}
                 trackSegments={snap.position.track?.segments}
-                heightClassName="h-[260px]"
+                heightClassName="h-[240px]"
               />
             </Suspense>
           ) : (
-            <div className="h-[260px] flex items-center justify-center rounded-xl bg-subtle text-xs text-ink-3">
+            <div className="h-[240px] flex items-center justify-center rounded-[var(--lp-radius-sm)] bg-subtle text-xs text-ink-3">
               {t('v2_no_gps_fix')}
             </div>
           )}
         </SectionPanel>
 
         <SectionPanel
-          className="lg:col-span-6"
-          title={t('v2_recent_activity')}
+          className="lg:col-span-3"
+          title={t('last_charge')}
           action={
             <Link
-              to="/journeys"
-              className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+              to="/energy"
+              className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink-1"
             >
-              {t('view_all')} <ArrowRight className="w-3.5 h-3.5" />
+              {t('v2_nav_energy')} <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
             </Link>
           }
         >
-          <div className="space-y-4">
-            {/* Last Charge Summary */}
-            {snap?.last_charge ? (
-              <div className="rounded-xl bg-subtle p-3.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-amber-500/12 text-[var(--signal-charge)] flex items-center justify-center shrink-0">
-                    <Zap className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-ink-3">{t('last_charge')}</div>
-                    <div className="text-sm font-semibold text-ink-1 lp-num truncate">
-                      +{formatNumber(snap.last_charge.energy_view?.headline_kwh, 1)} kWh ·{' '}
-                      {snap.last_charge.charge_type || 'AC'}
-                      {snap.last_charge.max_power_kw
-                        ? ` (${formatNumber(snap.last_charge.max_power_kw, 1)} kW)`
-                        : ''}
-                    </div>
+          {snap?.last_charge ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-[var(--lp-radius-sm)] bg-ev-soft text-ev flex items-center justify-center shrink-0">
+                  <Zap className="w-4 h-4" strokeWidth={1.75} />
+                </div>
+                <div className="text-sm font-semibold text-ink-1 lp-num">
+                  +{formatNumber(snap.last_charge.energy_view?.headline_kwh, 1)} kWh
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <div className="text-ink-3">{t('v2_time_remaining')}</div>
+                  <div className="font-semibold text-ink-1 lp-num mt-0.5">
+                    {formatDuration(snap.last_charge.duration_min)}
                   </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <div className="text-sm font-semibold text-ink-1 lp-num">
+                <div>
+                  <div className="text-ink-3">{t('last_charge')}</div>
+                  <div className="font-semibold text-ink-1 lp-num mt-0.5">
                     {formatMoney(snap.last_charge.cost, currency)}
-                  </div>
-                  <div className="text-[11px] text-ink-3 lp-num">
-                    {snap.last_charge.start_soc != null && snap.last_charge.end_soc != null
-                      ? `${Math.round(snap.last_charge.start_soc)}% → ${Math.round(snap.last_charge.end_soc)}%`
-                      : formatDuration(snap.last_charge.duration_min)}
                   </div>
                 </div>
               </div>
-            ) : null}
-
-            {/* Recent 3 Trips */}
-            <div className="divide-y divide-border-subtle">
-              {(snap?.recent_trips || []).length > 0 ? (
-                snap!.recent_trips.map((tr) => {
-                  const places = snap?.trip_places?.[String(tr.id)];
-                  return (
-                    <div key={tr.id} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-ink-1 truncate">
-                          {places?.start && places?.end
-                            ? `${places.start} → ${places.end}`
-                            : `${formatDistance(tr.distance_km, units, 1)}`}
-                        </div>
-                        <div className="text-xs text-ink-3 lp-num mt-0.5">
-                          {formatDuration(tr.duration_min)}
-                          {tr.start_soc != null && tr.end_soc != null
-                            ? ` · ${Math.round(tr.start_soc)}% → ${Math.round(tr.end_soc)}%`
-                            : ''}
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-sm font-semibold text-ink-1 lp-num">
-                          {formatDistance(tr.distance_km, units, 1)}
-                        </div>
-                        <div className="text-[11px] text-ink-3 lp-num">
-                          {tr.efficiency_kwh_100km != null
-                            ? `${formatNumber(tr.efficiency_kwh_100km, 1)} kWh/100km`
-                            : '—'}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="py-8 text-center text-xs text-ink-3">{t('v2_no_trips_yet')}</div>
-              )}
+              <div className="text-[11px] text-ink-3 lp-num">
+                {snap.last_charge.charge_type || 'AC'}
+                {snap.last_charge.max_power_kw
+                  ? ` · ${formatNumber(snap.last_charge.max_power_kw, 1)} kW`
+                  : ''}
+                {snap.last_charge.start_soc != null && snap.last_charge.end_soc != null
+                  ? ` · ${Math.round(snap.last_charge.start_soc)}% → ${Math.round(snap.last_charge.end_soc)}%`
+                  : ''}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-ink-3">—</div>
+          )}
         </SectionPanel>
       </div>
+
+      {/* 5 — Quick controls (secondary by design) */}
+      <SectionPanel title={t('lp3_quick_control')}>
+        <VehicleHeroStage vehicle={vehicle} status={status} compact />
+      </SectionPanel>
     </div>
   );
 }
