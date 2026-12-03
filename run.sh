@@ -42,6 +42,9 @@ if ! mkdir -p "$(dirname "${DB_PATH}")" 2>/dev/null; then
   exit 1
 fi
 
+PYTHONPATH=/app python3 -c 'import os; from shared.backup import ensure_pre_v2_backup; ensure_pre_v2_backup(os.environ["DB_PATH"])' \
+  || echo "[LeapPulse] Warning: pre-v2 DB backup skipped"
+
 # Keep the temporary files the Leapmotor API writes — the per-login account TLS cert + key
 # (tempfile.mkstemp, suffix -leapmotor-cert.pem / -leapmotor-key.pem) — on the PERSISTENT /data
 # volume instead of the container's ephemeral /tmp. A standalone Docker (e.g. on a NAS) wipes
@@ -79,11 +82,11 @@ fi
 if [ -n "${DEMO_ACTIVE}" ]; then
   # Demo mode: bundled sample data, no account/cloud, web only.
   echo "[LeapMotor Mate] DEMO MODE — generating sample data at /data/demo.db (no account, no cloud)"
-  if ! PYTHONPATH=/app/poller MATE_DEMO=1 DB_PATH=/data/demo.db python3 /app/poller/seed_demo.py; then
+  if ! PYTHONPATH=/app:/app/poller MATE_DEMO=1 DB_PATH=/data/demo.db python3 /app/poller/seed_demo.py; then
     echo "[LeapMotor Mate] demo seed failed"; exit 1
   fi
   echo "[LeapMotor Mate] DEMO MODE — starting web only"
-  PYTHONPATH=/app/web MATE_DEMO=1 DB_PATH=/data/demo.db python3 /app/web/main.py &
+  PYTHONPATH=/app:/app/web MATE_DEMO=1 DB_PATH=/data/demo.db python3 /app/web/main.py &
   WEB_PID=$!
   PIDS="${WEB_PID}"
 else
@@ -96,12 +99,12 @@ else
   # bind mount (macOS). Measured 07/11/2026: on an empty ./data the two installs collided and the
   # container restarted for ever. A failure here does not stop Mate: each service then prepares it
   # itself, as before, and the page shows the state.
-  PYTHONPATH=/app/web python3 -c 'import mate_api; from runtime_paths import prepare_installation; prepare_installation()' \
+  PYTHONPATH=/app:/app/web python3 -c 'import mate_api; from runtime_paths import prepare_installation; prepare_installation()' \
     || echo "[LeapMotor Mate] Installation not prepared before start — the services will retry"
-  PYTHONPATH=/app/poller python3 /app/poller/main.py &
+  PYTHONPATH=/app:/app/poller python3 /app/poller/main.py &
   POLLER_PID=$!
   echo "[LeapMotor Mate] Poller PID: ${POLLER_PID}"
-  PYTHONPATH=/app/web python3 /app/web/main.py &
+  PYTHONPATH=/app:/app/web python3 /app/web/main.py &
   WEB_PID=$!
   echo "[LeapMotor Mate] Web PID: ${WEB_PID}"
   PIDS="${POLLER_PID} ${WEB_PID}"

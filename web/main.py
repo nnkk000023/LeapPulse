@@ -17,7 +17,6 @@ from fastapi import FastAPI, Request, BackgroundTasks, Query
 from fastapi.responses import (HTMLResponse, RedirectResponse, JSONResponse, Response, FileResponse,
                                StreamingResponse, PlainTextResponse)
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from fastapi.concurrency import run_in_threadpool
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -242,7 +241,6 @@ except Exception:  # noqa: BLE001
 import brand
 
 app = FastAPI(title="LeapPulse")
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 # Per-trip EC enrichment runs on a background timer (not only on page renders), so a fresh trip's
 # cloud EC is picked up + re-fetched-until-stable even when nobody has the app open.
@@ -265,7 +263,6 @@ def _nice(x) -> str:
     import units as _u
     return _u.decimal_point(f"{float(x):.2f}".rstrip("0").rstrip("."))
 
-templates.env.filters["nice"] = _nice
 
 
 def _dec(x, n: int = 1) -> str:
@@ -278,7 +275,6 @@ def _dec(x, n: int = 1) -> str:
     import units as _u
     return _u.decimal_point(f"{float(x):.{n}f}")
 
-templates.env.filters["dec"] = _dec
 
 
 def _money(x) -> str:
@@ -299,7 +295,6 @@ def _money(x) -> str:
     # Use an explicit non-breaking space so "20,14 €" never wraps mid-amount.
     return f"{sym}{s}" if cur["pos"] == "before" else f"{s}\u00a0{sym}"
 
-templates.env.filters["money"] = _money
 
 
 def _price_3(x) -> str:
@@ -315,7 +310,6 @@ def _price_3(x) -> str:
         s = s.translate(str.maketrans({",": ".", ".": ","}))
     return s
 
-templates.env.filters["price3"] = _price_3
 
 
 def _localdate(s) -> str:
@@ -324,7 +318,6 @@ def _localdate(s) -> str:
     dt = db_reader._local_dt(s)
     return i18n.fmt_day_month_year(db_reader.get_language(), dt) if dt else (s or "")
 
-templates.env.filters["localdate"] = _localdate
 
 
 def _end_time(end, start) -> str:
@@ -338,7 +331,6 @@ def _end_time(end, start) -> str:
         return f"{i18n.fmt_day_month(db_reader.get_language(), day)} {end[11:16]}"
     return end[11:16]
 
-templates.env.filters["end_time"] = _end_time
 
 
 def _charge_finish(status) -> str | None:
@@ -367,14 +359,10 @@ def _charge_finish(status) -> str | None:
         return f"{i18n.fmt_day_month(db_reader.get_language(), end)} {end:%H:%M}"
     return f"{end:%H:%M}"
 
-templates.env.globals["charge_finish"] = _charge_finish
 
 # Display-time unit conversion (DB stays metric — see units.py). Filters format "<value> <unit>";
 # the *_unit() / *_val() globals give a bare unit label or converted number (chart axes / JS data).
 import units
-for _name in ("dist", "speed", "temp", "temp_range", "pressure", "elev"):
-    templates.env.filters[_name] = getattr(units, _name)
-templates.env.filters["eff"] = units.efficiency
 def _eff_cls(e) -> str:
     """Efficiency → pill colour class — shared by trip_row.html wherever a trip is rendered
     (day-drawer, search results, merge candidates), not just the old trips.html-local macro."""
@@ -424,50 +412,105 @@ def _range_estimates(range_km, soc):
     }
 
 
-templates.env.globals.update(
-    dist_unit=units.dist_unit, speed_unit=units.speed_unit, temp_unit=units.temp_unit,
-    pressure_unit=units.pressure_unit, eff_unit=units.eff_unit, elev_unit=units.elev_unit,
-    dist_val=units.dist_val, speed_val=units.speed_val, temp_val=units.temp_val,
-    eff_val=units.eff_val, elev_val=units.elev_val, unit_system=units.get_unit_system,
-    dist100_unit=units.dist100_unit, cost100_val=units.cost100_val,
-    eff_cls=_eff_cls, display_tz_name=db_reader.display_tz_name, provider_names=geocode.NAMES,
-    trip_kwh_used=db_reader.trip_kwh_used,   # trip_row.html, in every list that renders it
-    # #222 — whether the charger's-own-kWh field can be offered at all. A GLOBAL, not a per-route
-    # value: the charge card is rendered by the page AND by two partials that build their context by
-    # hand, so a flag passed through _ctx reached the page and silently vanished from the day drawer
-    # and the search results — which is where you actually look at a charge. @ghuaywen-ai, who asked
-    # for the field, watched it disappear between v3.6.6 and v3.6.8. A callable, so it answers per
-    # render: the poller can add the column while the web is running.
-    gross_kwh_ok=lambda: db_reader._charges_have_gross(db_reader._get()),
-    # #272 — the same question for the solar field, and a GLOBAL for the same reason its twin is
-    # one: the charge card is rendered by the page and by two partials that build their context by
-    # hand, and a flag threaded through _ctx reaches the page and vanishes from the day drawer.
-    solar_kwh_ok=lambda: db_reader._charges_have_solar(db_reader._get()),
-    # #272 — whether Casa is priced by subtracting the owner's own solar. The card asks, because
-    # the field is only meaningful under that mode; a callable so switching the mode in Settings
-    # shows the field without a restart.
-    solar_mode_on=db_reader.home_prices_by_solar,
-    # Which kWh a charge leads with, and what stands under it. A GLOBAL for the reason its
-    # neighbours are: the charge card is rendered from three hand-built contexts, and the Overview
-    # tile reads the same rule.
-    charge_energy=db_reader.charge_energy_view, charge_is_dc=db_reader.charge_is_dc,
-    # One rule for a tyre's word (the Vehicle page's tiles), and the Overview's word for all four (D#483).
-    tyre_status=db_reader.tyre_status, tyre_warning=db_reader.tyre_warning,
-    # …and the figure the €/kWh on the cost cell divides by, the same one the totals sum.
-    billed_kwh=db_reader._billed_kwh,
-    billed_basis=db_reader.billed_basis,
-    # #144 — the temperature sensors this car has never once reported, so the status card can leave
-    # them out instead of promising a number that will never arrive. A GLOBAL for exactly the reason
-    # above: `status_card.html` is rendered by the Overview AND by partials that build their own
-    # context, and a value threaded through `_ctx` would reach the page and vanish from the rest.
-    # A callable, so a sensor that starts working un-hides itself without a restart.
-    absent_temps=db_reader.never_reported_temps,
-    # #266 — the Overview range estimate, aimed at the car's charge target instead of a fixed 100%.
-    range_at_charge_target=_range_at_charge_target,
-    # Dual estimates: at charge limit AND at 100%, with smart logic to avoid redundancy
-    range_estimates=_range_estimates,
-)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
+from api_v2.router import api_v2_router  # noqa: E402
+app.include_router(api_v2_router)
+
+_STATIC_V2_DIR = Path(__file__).parent / "static_v2"
+if (_STATIC_V2_DIR / "assets").is_dir():
+    app.mount("/v2/assets", StaticFiles(directory=str(_STATIC_V2_DIR / "assets")), name="static_v2_assets")
+    app.mount("/assets", StaticFiles(directory=str(_STATIC_V2_DIR / "assets")), name="static_v2_root_assets")
+
+
+def _ui_mode() -> str:
+    return "v2" if (_STATIC_V2_DIR / "index.html").is_file() else "v1"
+
+
+_V2_ROOT_SPA_PATHS = frozenset({
+    "/", "/control", "/journeys", "/energy", "/vehicle", "/settings", "/login", "/setup",
+})
+
+_V2_LEGACY_REDIRECTS = {
+    "/trips": "/journeys",
+    "/map": "/journeys?tab=map",
+    "/events": "/journeys?tab=events",
+    "/charges": "/energy",
+    "/fuel": "/energy?tab=fuel",
+    "/costs": "/energy?tab=tariffs",
+    "/wallbox": "/energy?tab=wallbox",
+    "/battery": "/vehicle?tab=battery",
+    "/statistics": "/vehicle?tab=statistics",
+    "/report": "/vehicle?tab=statistics",
+    "/maintenance": "/vehicle?tab=maintenance",
+}
+
+_V2_TRIP_ID_RE = re.compile(r"^/trips/(\d+)$")
+
+
+def _serve_v2_static_file(rel_path: str) -> Response | None:
+    if not rel_path:
+        return None
+    candidate = (_STATIC_V2_DIR / rel_path).resolve()
+    try:
+        candidate.relative_to(_STATIC_V2_DIR.resolve())
+    except ValueError:
+        return Response("forbidden", status_code=403)
+    if not candidate.is_file():
+        return None
+    if rel_path == "sw.js":
+        return FileResponse(
+            str(candidate),
+            media_type="application/javascript",
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Service-Worker-Allowed": "/",
+            },
+        )
+    if rel_path == "manifest.webmanifest":
+        return FileResponse(
+            str(candidate),
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
+        )
+    return FileResponse(str(candidate))
+
+
+def _render_v2_index(request: Request, *, mount_prefix: str = "/v2") -> Response:
+    index_file = _STATIC_V2_DIR / "index.html"
+    if not index_file.is_file():
+        return JSONResponse(
+            {
+                "error": {
+                    "code": "FRONTEND_NOT_BUILT",
+                    "message": "LeapPulse 2.0 frontend bundle is not built yet. Run `npm run build` in frontend/.",
+                }
+            },
+            status_code=503,
+        )
+    ingress_prefix = request.headers.get("x-ingress-path", "").rstrip("/")
+    is_ingress = security.via_ingress(request.client.host if request.client else None)
+    runtime_cfg = {
+        "basePath": f"{ingress_prefix}{mount_prefix}",
+        "apiBase": f"{ingress_prefix}/api/v2",
+        "ingress": is_ingress,
+    }
+    html = index_file.read_text(encoding="utf-8")
+    inject = f"<script>window.__LEAPPULSE__={_script_json(runtime_cfg)};</script>"
+    if "</head>" in html:
+        html = html.replace("</head>", f"  {inject}\n</head>", 1)
+    else:
+        html = inject + html
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/v2", include_in_schema=False)
+@app.get("/v2/{full_path:path}", include_in_schema=False)
+async def serve_v2_spa(request: Request, full_path: str = ""):
+    static_resp = _serve_v2_static_file(full_path)
+    if static_resp is not None:
+        return static_resp
+    return _render_v2_index(request, mount_prefix="/v2")
 
 
 def _script_json(value) -> str:
@@ -489,7 +532,7 @@ async def setup_check(request: Request, call_next):
     # A page on a name of its own, rebound to this Mate, sends that name as both Host and Origin and
     # passes the origin check below. With no password, answer only to home-network names. With a
     # password the session cookie belongs to the real name, and a rebound page never carries it.
-    if not ingress and not auth.enabled() and path != "/healthz" \
+    if not ingress and not auth.enabled() and path not in ("/healthz", "/api/v2/health") \
             and not security.host_allowed(request.headers.get("host", "")):
         return Response(security.host_refused(), status_code=403)
     # Cross-site write guard. Ahead of every other gate — including the always-public paths and
@@ -499,16 +542,62 @@ async def setup_check(request: Request, call_next):
                                    ingress=ingress):
         return Response("cross-site request refused", status_code=403)
     # Always-public: static assets, the liveness probe, and the login page/handler.
-    if path.startswith("/static/") or path == "/healthz" or path.startswith("/login"):
+    if (
+        path.startswith("/static/")
+        or path == "/healthz"
+        or path == "/api/v2/health"
+        or path == "/api/v2/auth/status"
+        or path == "/api/v2/auth/login"
+        or path == "/api/v2/demo/status"
+        or path.startswith("/v2/assets/")
+        or path.startswith("/v2/icons/")
+        or path in ("/v2/manifest.webmanifest", "/v2/sw.js")
+        or (path.startswith("/v2/workbox-") and path.endswith(".js"))
+        or path.startswith("/assets/")
+        or path.startswith("/icons/")
+        or path in ("/manifest.webmanifest", "/sw.js")
+        or (path.startswith("/workbox-") and path.endswith(".js"))
+        or path.startswith("/login")
+    ):
+        if _ui_mode() == "v2" and request.method == "GET" and (
+            path in ("/manifest.webmanifest", "/sw.js")
+            or path.startswith("/icons/")
+            or (path.startswith("/workbox-") and path.endswith(".js"))
+        ):
+            static_resp = _serve_v2_static_file(path.lstrip("/"))
+            if static_resp is not None:
+                return static_resp
         return await call_next(request)
     # Optional standalone auth (no-op as an add-on behind HA ingress). Applies to
     # everything else — including /setup and /api — so nothing is reachable unauthenticated.
+    # /v2 SPA shell HTML (and root v2 SPA routes when _ui_mode() == "v2") are allowed to render
+    # so React can route client-side to /login, while every protected /api/v2/* endpoint returns 401.
+    v2_active = _ui_mode() == "v2"
     if auth.enabled() and not auth.valid(request.cookies.get(auth.COOKIE, "")):
+        if path == "/v2" or path.startswith("/v2/") or (
+            v2_active and request.method == "GET" and path in _V2_ROOT_SPA_PATHS
+        ):
+            if v2_active and request.method == "GET" and path in _V2_ROOT_SPA_PATHS:
+                return _render_v2_index(request, mount_prefix="")
+            return await call_next(request)
+        if path.startswith("/api/v2/"):
+            return JSONResponse(
+                {"error": {"code": "AUTH_REQUIRED", "message": "Authentication required", "retry_after_s": None, "details": None}},
+                status_code=401,
+            )
         if path.startswith("/api/"):
             return Response("authentication required", status_code=401)
         return RedirectResponse(request.headers.get("x-ingress-path", "") + "/login")
+    if v2_active and request.method == "GET":
+        ingress_prefix = request.headers.get("x-ingress-path", "").rstrip("/")
+        if path in _V2_LEGACY_REDIRECTS:
+            return RedirectResponse(f"{ingress_prefix}{_V2_LEGACY_REDIRECTS[path]}", status_code=302)
+        if _V2_TRIP_ID_RE.fullmatch(path):
+            return RedirectResponse(f"{ingress_prefix}/journeys", status_code=302)
+        if path in _V2_ROOT_SPA_PATHS:
+            return _render_v2_index(request, mount_prefix="")
     # Setup wizard gate (unchanged).
-    if path.startswith("/setup") or path.startswith("/api/"):
+    if path.startswith("/setup") or path.startswith("/api/") or path == "/v2" or path.startswith("/v2/"):
         return await call_next(request)
     if os.environ.get("LEAPMOTOR_USER"):  # env-var dev mode skips the wizard
         return await call_next(request)
@@ -641,147 +730,10 @@ def _last_position(status, t, have=None) -> dict:
             "refresh_s": refresh_s, "track": track}
 
 
-def _ctx(**kwargs):
-    """Add shared helpers + i18n to every template context."""
-    # Lazy auto-confirm sweep (like update_check: piggybacks on page renders, no bg loop).
-    # Self-guarding no-op unless the wallbox_auto_home toggle is on AND a closed untyped
-    # wallbox charge exists — so by the time any page shows charges, they're already tagged.
-    db_reader.auto_confirm_home_charges()
-    # Its twin: «I always charge at home» makes a charge be born already typed HOME, so it went
-    # through no confirm and nothing ever priced it — green badge, cost '—', and the period spend
-    # counting none of them. Same lazy sweep, same update_charge_type path, and it catches the
-    # backlog of whoever turned that switch on weeks ago.
-    db_reader.price_default_home_charges()
-    # Same piggyback for the rows one plug-in was cut into by a wallbox pause (#374): a cursor read
-    # and one indexed SELECT per render, and each charge is examined exactly once.
-    db_reader.join_charges_split_by_a_pause()
-    # Same piggyback for the 📍 station labels — settings probe + tiny SELECT per render,
-    # the OSM lookups run in a background thread on a TTL (see charger_locator.maybe_sweep).
-    charger_locator.maybe_sweep()
-    # Same piggyback for per-trip EC (driving) energy enrichment (Phase 2) — no-op unless the
-    # feature is enabled; the cloud calls run in a background thread on a TTL.
-    ec_enrich.maybe_sweep()
-    # Same piggyback for per-trip elevation + outside temperature (Open-Meteo) — no-op unless due.
-    elevation_enrich.maybe_sweep()
-    lang = db_reader.get_language()
-    t = i18n.get_t(lang)
-    def state_label(pos: dict) -> str:
-        if pos.get("driving_stale"): return t("state_stale")
-        if pos.get("charging"): return t("state_charging")
-        if _driving(pos): return t("state_driving")
-        return t("state_parked")
-
-    def ago(seconds) -> str:
-        return _ago(t, seconds)
-
-    wallbox_enabled = db_reader.get_setting("wallbox_enabled", "0") == "1"
-    # Active wallbox profile: shown in sidebar + page title + profiles panel.
-    # Only resolved when wallbox is on AND a profile has been loaded.
-    wb_active_profile_name = None
-    wb_active_profile_id   = None
-    if wallbox_enabled:
-        _pid = db_reader.get_setting("wallbox_active_profile", "")
-        if _pid:
-            _profiles = _get_wallbox_profiles()
-            _match = next((p for p in _profiles if p["id"] == _pid), None)
-            if _match:
-                wb_active_profile_name = _match["name"]
-                wb_active_profile_id   = _pid
-    # Per-model nav gating: hide links to pages the car physically can't use (e.g. T03 has no
-    # prepare-car — no PREPARE right). Reuse a vehicle already in the context, else a cheap lookup.
-    _veh = kwargs.get("vehicle")
-    if _veh is None:
-        _veh, _ = db_reader.get_vehicle()
-    _car_type = (_veh or {}).get("car_type", "")
-    # Ability-gated command buttons: hide those the car doesn't declare it can do (e.g. the T03
-    # never declares code 53 = unlock charge cable — #142). None abilities → shown (never on a guess).
-    _abilities = capability_profile.parse_abilities((_veh or {}).get("abilities"))
-    # The sidebar car picker. One car — everyone, today — means a list of one, and base.html then
-    # renders exactly the badge it has always rendered; the picker only exists from the second car.
-    _vehicles = db_reader.get_vehicles()
-    # A car that walked in from the poller and never met the wizard is running on its model's
-    # default pack. On every page, because the figures it bends are on every page.
-    _unconfigured = db_reader.unconfigured_vehicles()
-    _command_css = ""
-    from ui_command_access import fan_top as _fan_top
-    if not _IS_DEMO:
-        from ui_command_access import hidden_controls_css
-        _vin = (_veh or {}).get("vin", "")
-        _command_css = hidden_controls_css(
-            _vin, db_reader.get_setting,
-            # One rule for the page, the injected CSS and Home Assistant: the cloud's data for
-            # this car plus what was measured on the model.
-            shown=lambda _name: capability_profile.command_shown(
-                _vin, _name, car_type=(_veh or {}).get("car_type", "")))
-    _active_region = get_region(db_reader.DB_PATH)
-    return {**kwargs, "api_v2_command_css": _command_css, "lang": lang, "t": t, "version": MATE_VERSION, "demo": _IS_DEMO,
-            "region": _active_region, "is_china": (_active_region == REGION_CN),
-            "unconfigured_cars": ", ".join(
-                (v.get("car_type") or (v.get("vin") or "")[-6:]) for v in _unconfigured),
-            "vehicles": _vehicles,
-            # Inside the Mac/Windows app there are TWO versions that matter: Mate itself, which
-            # updates on its own, and the app shell around it, which almost never does. When a
-            # user reports "it stopped updating", only the second number distinguishes a shell too
-            # old to run the newest Mate from an actual fault. Empty everywhere else.
-            "shell_version": os.environ.get("MATE_DESKTOP_VERSION", ""),
-            # …and WHICH desktop, because removing the app differs between them. Windows has a
-            # real uninstaller in Settings ▸ Apps that already takes the data with it; macOS has
-            # none — an app is dragged to the Bin, and the Bin has never heard of Application
-            # Support, which is why a Mac fills up with folders belonging to programs it no longer
-            # has. So the "remove everything" button is offered on the Mac only.
-            "shell_platform": os.environ.get("MATE_DESKTOP_PLATFORM", ""),
-            "update": update_check.get_update_status(MATE_VERSION),
-            "prepare_car_shown": not capability_profile.model_hidden(_car_type, "prepare_car"),
-            "unlock_charger_shown": capability_profile.command_shown(
-                (_veh or {}).get("vin", ""), "unlock_charger", abilities=_abilities),
-            # Charge-schedule view: cars without weekly/cyclic charge abilities (e.g. T03) get the
-            # simple start-time + SoC form — no end-time window, no day chips (#146).
-            "charge_schedule_advanced": capability_profile.charge_schedule_advanced(_abilities),
-            # The car's top fan speed, for the Vehicle page's Climate card and the Commands slider.
-            "fan_top": _fan_top((_veh or {}).get("vin"), db_reader.get_setting),
-            # The car's charge window as "HH:MM – HH:MM", or "" when there isn't one enabled. Lives
-            # here rather than in the Overview routes because the hero card is rendered from TWO
-            # places (the page, and the 30-second self-refresh) and a value wired into only one of
-            # them is how this template has broken before.
-            "sched_window": _charge_window(),
-            "wallbox_enabled": wallbox_enabled,
-            "is_reev": db_reader.is_reev_car(),
-            "research": research.research_enabled(),
-            "ec_periods": db_reader.get_setting("ec_periods_enabled", "1") == "1",
-            "wb_active_profile_name": wb_active_profile_name,
-            "wb_active_profile_id":   wb_active_profile_id,
-            "currency": db_reader.get_currency(), "auth_enabled": auth.enabled(),
-            # Security card + banner: unprotected() is false as an add-on (ingress authenticates),
-            # so nobody behind HA is nagged about a lock they already have.
-            "auth_unprotected": auth.unprotected(), "auth_env": auth.env_password_wins(),
-            "auth_dismissed": db_reader.get_setting("auth_warning_dismissed", "0") == "1",
-            "desktop_notice_dismissed": db_reader.get_setting("desktop_notice_dismissed", "0") == "1",
-            # The BetaTester banner is dismissible too (@ebagnoli, beta #13). The BETA badge beside
-            # the version stays regardless — the warning is what you take in once, the build is what
-            # you must be able to tell at a glance.
-            "beta_notice_dismissed": db_reader.get_setting("beta_notice_dismissed", "0") == "1",
-            "is_addon": auth.is_addon(),
-            "soc_color": _soc_color, "state_label": state_label, "state_color": _state_color, "ago": ago,
-            "brand": brand,
-            "active_hub": brand.hub_for_page(kwargs.get("page")),
-            "repo_url": brand.get_repo_url(db_reader.get_setting),
-            "is_driving": _driving, "fmt_dur": _fmt_dur}
 
 
 # ── Routes ───────────────────────────────────────────────────────────────────
 
-@app.post("/api/settings/project-repo", response_class=HTMLResponse)
-async def save_project_repo(request: Request):
-    t = _t(request)
-    form = await request.form()
-    url = str(form.get("project_repo_url") or "").strip()
-    if url and not (url.startswith("https://") or url.startswith("http://")):
-        return HTMLResponse(
-            '<span class="text-rose-500">✗ https://...</span>',
-            status_code=400,
-        )
-    db_reader.set_setting("project_repo_url", url)
-    return HTMLResponse(f'<span class="text-emerald-600">✓ {t("about_repo_saved")}</span>')
 
 
 @app.get("/healthz")
@@ -807,67 +759,12 @@ async def healthz():
     )
 
 
-@app.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request):
-    if not auth.enabled() or auth.valid(request.cookies.get(auth.COOKIE, "")):
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/")
-    return templates.TemplateResponse(request, "login.html", _ctx(page="login", error=False))
 
 
-@app.post("/login", response_class=HTMLResponse)
-async def login_submit(request: Request):
-    form = await request.form()
-    ingress = request.headers.get("x-ingress-path", "")
-    if not auth.enabled():
-        return RedirectResponse(ingress + "/", status_code=303)
-    # One shared password and no lockout means a box on the LAN can grind through a wordlist as
-    # fast as the network allows. Throttle first, so the guess never reaches the comparison.
-    if not auth.attempt_allowed(request.client.host if request.client else ""):
-        return templates.TemplateResponse(request, "login.html",
-                                          _ctx(page="login", error=True, throttled=True),
-                                          status_code=429)
-    if auth.check_password(form.get("password") or ""):
-        auth.note_success(request.client.host if request.client else "")
-        resp = RedirectResponse(ingress + "/", status_code=303)
-        resp.set_cookie(auth.COOKIE, auth.make_token(), max_age=auth.TTL,
-                        httponly=True, samesite="strict", path="/")
-        return resp
-    auth.note_failure(request.client.host if request.client else "")
-    return templates.TemplateResponse(request, "login.html",
-                                      _ctx(page="login", error=True), status_code=401)
 
 
-@app.get("/logout")
-async def logout(request: Request):
-    resp = RedirectResponse(request.headers.get("x-ingress-path", "") + "/login", status_code=303)
-    resp.delete_cookie(auth.COOKIE, path="/")
-    return resp
 
 
-@app.get("/", response_class=HTMLResponse)
-async def overview(request: Request):
-    vehicle, settings = db_reader.get_vehicle()
-    status = db_reader.get_latest_status()
-    # Made ready as the Trips lists make theirs, for the same row (local times, a figure still provisional),
-    # but not priced: its rows show no cost.
-    trips = db_reader._prepared_trips(db_reader.get_trips(limit=3))
-    lang = db_reader.get_language()
-    for tr in trips:            # its rows stand on their own, as a search result's do: each says its day
-        dt = db_reader._local_dt(tr.get("started_at"))
-        tr["date_label"] = i18n.fmt_day_month_year(lang, dt) if dt else None
-    charges = db_reader.get_charges(limit=1)
-    t = i18n.get_t(lang)
-    return templates.TemplateResponse(request, "overview.html", _ctx(
-        page="overview", vehicle=vehicle, settings=settings,
-        status=status, recent_trips=trips, address_credit=db_reader.trip_places(trips),
-        last_position=_last_position(status, t),
-        last_charge=charges[0] if charges else None,
-        v2l=db_reader.get_v2l_status(),
-        charge_limit=db_reader.configured_charge_limit((vehicle or {}).get("vin") or ""),
-        car_resp=db_reader.command_responsiveness(),
-        battery_price=db_reader.current_blended_price(),   # #200 — must match /api/status-card
-        data_link=None if _IS_DEMO else db_reader.data_link(status),   # demo runs no poller
-    ))
 
 
 def _page_month(month: str) -> tuple[int, int]:
@@ -881,46 +778,6 @@ def _page_month(month: str) -> tuple[int, int]:
     return today.year, today.month
 
 
-@app.get("/trips", response_class=HTMLResponse)
-async def trips_page(request: Request, highlight: int = 0, month: str = ""):
-    vehicle, _ = db_reader.get_vehicle()
-    place_lookup.maybe_sweep()      # a trip that just ended gets its addresses without waiting for the timer
-    # Read before the history, as Charges reads its session: a trip that ends while the page is drawn is still
-    # named on it, and the next poll reloads the page; read after, the history would stay stale for good.
-    live    = _trip_live_chart()
-    summary = db_reader.get_trips_summary()
-    total   = summary.get("count") or 0
-    # The calendar's Month view opens on ?month= or today — or, following a ?highlight=<id> link, on
-    # whichever month that ONE trip actually falls on (same convention as Ricariche).
-    (cal_year, cal_month), cal_open_day = _page_month(month), 0
-    if highlight:
-        hl_date = db_reader.get_trip_local_date(highlight)
-        if hl_date:
-            cal_year, cal_month, cal_open_day = hl_date.year, hl_date.month, hl_date.day
-    # A search in the address (a reload, a result's "← Trips") opens on its results instead of the calendar.
-    search = {k: request.query_params.get(k, "") for k in _TRIPS_SEARCH_FIELDS}
-    search_ctx = _trips_search_ctx(search, cal_year, cal_month)
-    return templates.TemplateResponse(request, "trips.html", _ctx(
-        page="trips", vehicle=vehicle,
-        total=total, highlight=highlight, summary=summary,
-        # The petrol half of the hero, for a range-extender. reev_fuel_summary() is the one place
-        # litres are totalled — a second sum here would be the third copy of a rule that has already
-        # cost us a release (beta #23).
-        reev_summary=db_reader.reev_fuel_summary(),
-        # …and the electric half on the SAME kilometres, so the two tiles standing side by side
-        # divide by the same distance (@michapr, beta #24). A BEV keeps the measured efficiency.
-        reev_total=(db_reader.reev_total_consumption()
-                    if db_reader.is_reev_car() else None),
-        # No merge_gap_* here any more: the slider moved into the day drawer, which gets them
-        # from the day route (#204). The page keeps only #merge-modal, which lives outside the
-        # swapped calendar area so the drawer's 🔗 preview still has somewhere to open.
-        cal_year=cal_year, cal_month=cal_month, cal_open_day=cal_open_day,
-        cal_years=db_reader.get_trip_years(),
-        calendar_html=(templates.get_template("partials/trips_search_results.html").render(search_ctx) if search_ctx
-                       else _trips_calendar_html(cal_year, cal_month, cal_open_day)),   # drawn, not fetched
-        search_qs=search_ctx and search_ctx["search_qs"], search_fields=_TRIPS_SEARCH_FIELDS,
-        live=live,
-    ))
 
 
 def _day_span(year: int, month: int, day: int, to_day: int = 0) -> tuple[int, int]:
@@ -994,75 +851,14 @@ def _trips_calendar_ctx(year: int, month: int, open_day: int = 0, open_to: int =
     return ctx
 
 
-def _trips_calendar_html(year: int, month: int, open_day: int = 0) -> str:
-    return templates.get_template("partials/trips_calendar_month.html").render(
-        _trips_calendar_ctx(year, month, open_day))
 
 
-def _render_trips_calendar(request: Request, year: int, month: int, open_day: int = 0, open_to: int = 0):
-    """Shared by /api/trips/calendar and the search endpoint's empty-filters fallback."""
-    return templates.TemplateResponse(request, "partials/trips_calendar_month.html",
-                                      _trips_calendar_ctx(year, month, open_day, open_to))
 
 
-@app.get("/api/trips/calendar", response_class=HTMLResponse)
-async def trips_calendar(request: Request, year: int = 0, month: int = 0,
-                         open_day: Annotated[int, Query(ge=0, le=31)] = 0,
-                         open_to: Annotated[int, Query(ge=0, le=31)] = 0):
-    """Viaggi 'calendar' Month view (HTMX partial, day totals only) — the day drawer loads
-    a day's actual trips lazily on click (see trips_calendar_day below)."""
-    return _render_trips_calendar(request, year, month, open_day, open_to)
 
 
-@app.get("/api/trips/calendar/day", response_class=HTMLResponse)
-async def trips_calendar_day(request: Request, year: int, month: int, day: Annotated[int, Query(ge=1, le=31)],
-                             to_day: Annotated[int, Query(ge=0, le=31)] = 0,
-                             merge: int = 0, gap: int = db_reader.TRIP_MERGE_GAP_DEFAULT):
-    """One day's trips for the Month view's day drawer, with that day's own totals (#175).
-    `to_day` opens the days from `day` to it instead: totals over the range, then each day's own.
-
-    `merge=1` swaps that list for THIS day's mergeable pairs, each with the 🔗 connector between
-    them, and keeps the max-stop slider (#204 @riri19). The pairs used to live in their own
-    all-history view that replaced the whole calendar — which is how they lost the date: the
-    drawer's heading already says which day this is, so under it a row needs only its clock."""
-    lang = db_reader.get_language()
-    from datetime import date
-    d = date(year, month, _day_span(year, month, day, to_day)[0])
-    gap = max(db_reader.TRIP_MERGE_GAP_MIN, min(db_reader.TRIP_MERGE_GAP_MAX, gap))
-    ctx = _trips_drawer_ctx(lang, year, month, day, to_day)
-    # Chains, not pairs: pairs overlap on the trip between them and drew it twice (#249).
-    candidates = db_reader.get_merge_chains(gap, day=d) if merge else []
-    if merge:                       # the chains' rows are shown instead of the day's
-        ctx["address_credit"] = db_reader.trip_places([step["trip"] for chain in candidates for step in chain])
-    return templates.TemplateResponse(request, "partials/trips_calendar_day.html", {
-        "t": i18n.get_t(lang), "fmt_dur": _fmt_dur,
-        "is_reev": db_reader.is_reev_car(), "research": research.research_enabled(),
-        **ctx,
-        # The 🔗 and slider URLs the drawer builds take these, with the day from _trips_drawer_ctx.
-        "year": year, "month": month,
-        "merge_mode": bool(merge), "gap": gap,
-        "candidates": candidates,
-        "merge_gap_min": db_reader.TRIP_MERGE_GAP_MIN, "merge_gap_max": db_reader.TRIP_MERGE_GAP_MAX,
-    })
 
 
-@app.get("/api/trips/search", response_class=HTMLResponse)
-async def trips_search(request: Request, q: str = "", drive_mode: str = "",
-                        km_min: str = "", km_max: str = "",
-                        eff_min: str = "", eff_max: str = "",
-                        duration_min: str = "", duration_max: str = "",
-                        date_from: str = "", date_to: str = "",
-                        year: int = 0, month: int = 0):
-    """Viaggi free-text + advanced-filter search (HTMX partial) — replaces the calendar with
-    a flat, most-recent-first list of matches. No filter at all (search cleared) falls back
-    to the calendar Month view instead of an empty list."""
-    ctx = _trips_search_ctx({"q": q, "drive_mode": drive_mode, "km_min": km_min, "km_max": km_max,
-                             "eff_min": eff_min, "eff_max": eff_max, "duration_min": duration_min,
-                             "duration_max": duration_max, "date_from": date_from, "date_to": date_to},
-                            year, month)
-    if ctx is None:
-        return _render_trips_calendar(request, year, month)
-    return templates.TemplateResponse(request, "partials/trips_search_results.html", ctx)
 
 
 # The Trips search's filters, by the names the search endpoint and the page's address give them.
@@ -1161,11 +957,6 @@ def _route_svg(points: list[dict], w: int = 84, h: int = 48, pad: int = 6) -> st
     )
 
 
-@app.get("/trips/{trip_id}/route.svg")
-async def trip_route_svg(trip_id: int):
-    svg = _route_svg(db_reader.get_trip_route(trip_id))
-    return Response(content=svg, media_type="image/svg+xml",
-                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 def _nice_scale(lo: float, hi: float, min_span: float = 4.0) -> tuple[float, float]:
@@ -1287,34 +1078,8 @@ def _curve_unit(kind: str, colour: str, top: float, height: float, w: int, pts: 
             f'font-weight="600" fill="{colour}" fill-opacity="0.8">{text}</text>')
 
 
-@app.get("/charges/{charge_id}/curve.svg")
-async def charge_curve_svg(charge_id: int, w: int = Query(84, ge=60, le=240)):
-    """The thumbnail beside a charge's row, `w` pixels wide (a computer's row asks for a wider one
-    than a phone's). A finished charge's curve is cached for a day: the row changes the address's
-    `?v=` when a merge or split changes the curve under the same id. A running charge's curve grows,
-    so it is not cached, nor is an empty one: the curve is the selected car's, the charge may not be."""
-    curve = db_reader.get_charge_power_curve(charge_id)
-    keep = db_reader.get_charge(charge_id).get("ended_at") and curve.get("times")
-    return Response(content=_curve_svg(curve, w=w), media_type="image/svg+xml",
-                    headers={"Cache-Control": "public, max-age=86400" if keep else "no-store"})
 
 
-@app.get("/trips/{trip_id}", response_class=HTMLResponse)
-async def trip_detail(request: Request, trip_id: int, back: str = ""):
-    vehicle, _ = db_reader.get_vehicle()
-    trip = db_reader.get_trip_detail(trip_id)
-    if not trip:
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/trips")
-    # Same server-side currency formatting the Map gives its charging-station popups (main.py's
-    # map_page) — a bare .toFixed(2) in the map script would show "13.00" with no symbol.
-    for c in trip["charges"]:
-        c["cost_fmt"] = _money(c["cost"]) if c.get("cost") is not None else None
-    adjacent = db_reader.get_adjacent_trips(trip_id)
-    return templates.TemplateResponse(request, "trip_detail.html", _ctx(
-        page="trips", vehicle=vehicle, trip=trip,
-        prev_trip_id=adjacent["prev_id"], next_trip_id=adjacent["next_id"],
-        back_link=_back_link(back), **_trip_place_lines(trip),
-    ))
 
 
 def _trip_place_lines(trip: dict) -> dict:
@@ -1327,185 +1092,30 @@ def _trip_place_lines(trip: dict) -> dict:
     return {"place_ends": place_ends if any(p["fix"] for p in place_ends) else [], "address_credit": address_credit}
 
 
-@app.post("/api/trips/{trip_id}/places", response_class=HTMLResponse)
-async def trip_look_up_places(request: Request, trip_id: int):
-    """🧭 in the Trip summary: the trip's ends without an address are looked up now, whatever the switch in
-    Address lookup says and however old the trip; then its lines are drawn again, saying why when an address
-    did not come."""
-    import asyncio
-    trip = db_reader.get_trip_detail(trip_id)
-    if not trip:
-        return HTMLResponse("", status_code=404)
-    points = [(trip.get(f"{end}_lat"), trip.get(f"{end}_lon")) for end in ("start", "end")]
-    lookup = await asyncio.get_event_loop().run_in_executor(None, place_lookup.look_up_now, points)
-    return templates.TemplateResponse(request, "partials/trip_place_lines.html",
-                                      _ctx(trip=trip, lookup=lookup, **_trip_place_lines(trip)))
 
 
-@app.get("/trips/{trip_id}/similar", response_class=HTMLResponse)
-def trip_similar(request: Request, trip_id: int, back: str = ""):
-    """🔎 'Compare similar trips' — every OTHER trip on the same route (same start/end
-    corner of the map AND a validated GPS-overlap of the actual path, not just nearby
-    endpoints — see db_reader.get_similar_trips), so temperature/traffic/efficiency can be
-    compared apples-to-apples across the same commute over time.
-
-    Deliberately NOT `async def`, unlike almost every other route here. The others do a
-    fixed amount of work; this one re-walks the GPS trace of every candidate trip, so its
-    cost grows with how long you have owned the car — measured at ~1s for 1000 trips on the
-    same commute, and a Raspberry Pi is slower than the machine that was measured on. A
-    synchronous body inside `async def` would hold the event loop for that whole time and
-    freeze the WHOLE interface, not just this page; declared as a plain `def`, FastAPI runs
-    it in a worker thread and everything else stays responsive."""
-    vehicle, _ = db_reader.get_vehicle()
-    trip = db_reader.get_trip_detail(trip_id)
-    if not trip:
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/trips")
-    similar = db_reader.get_similar_trips(trip_id)
-    return templates.TemplateResponse(request, "trip_similar.html", _ctx(
-        page="trips", vehicle=vehicle, trip=trip, similar=similar, fmt_dur=_fmt_dur,
-        back_link=_back_link(back),
-    ))
 
 
-@app.delete("/trips/{trip_id}")
-async def delete_trip(request: Request, trip_id: int):
-    """Permanently delete one trip + its GPS track (HTMX, confirmed in the UI).
-    Redirects the browser back to the trips list (ingress-path aware)."""
-    db_reader.delete_trip(trip_id)
-    base = request.headers.get("x-ingress-path", "")
-    return Response(status_code=200, headers={"HX-Redirect": f"{base}/trips"})
 
 
-@app.get("/api/trips/merge-preview", response_class=HTMLResponse)
-async def trips_merge_preview(request: Request, a: int, b: int, gap: int = db_reader.TRIP_MERGE_GAP_DEFAULT):
-    """The combined trip the merge WOULD produce — stats + a route thumbnail — for the confirm step."""
-    g = db_reader.preview_merge(a, b)
-    if not g:
-        return HTMLResponse("")
-    return templates.TemplateResponse(request, "partials/merge_preview.html", _ctx(g=g, a=a, b=b, gap=gap))
 
 
-@app.get("/api/trips/merge-route.svg")
-async def trips_merge_route_svg(a: int, b: int):
-    svg = _route_svg(db_reader.get_merge_preview_route(a, b), w=260, h=120)
-    return Response(content=svg, media_type="image/svg+xml")
 
 
-@app.post("/api/trips/merge", response_class=HTMLResponse)
-async def trips_merge(request: Request, a: int, b: int, gap: int = db_reader.TRIP_MERGE_GAP_DEFAULT):
-    """Merge trip b into a (the earlier becomes parent). Reversible. On success reloads the page so
-    the tree shows the combined trip; on a guard failure returns an inline message."""
-    res = db_reader.merge_trips(a, b, gap)
-    if res.get("ok"):
-        # Auto-convert the combined drive: merged close trips are one cloud session, so the official
-        # getEC the individual trips couldn't isolate is now retrievable over the combined window.
-        # Best-effort — a merge never fails because the cloud has no data.
-        try:
-            ec_enrich.convert_trip(res.get("parent_id"))
-        except Exception:  # noqa: BLE001
-            pass
-        return Response(status_code=200, headers={"HX-Refresh": "true"})
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<div style="color:#f87171;font-size:13px;padding:6px 0">⚠️ {t("merge_failed")}</div>')
 
 
-@app.post("/api/trips/unmerge", response_class=HTMLResponse)
-async def trips_unmerge(request: Request, parent: int):
-    """Split a merged group back into its original trips (reversible — nothing was lost)."""
-    db_reader.unmerge_trip(parent)
-    return Response(status_code=200, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/trips/{trip_id}/convert-ec", response_class=HTMLResponse)
-async def trip_convert_ec(request: Request, trip_id: int):
-    """'Convert with official data' button: fetch the cloud getEC for this one trip and apply it,
-    replacing the SoC estimate (reversible — SoC kept as backup). On success reload the page so the
-    official figure + breakdown appear; if the cloud has no data for it (too old / unresolved), show
-    an inline message and change nothing."""
-    res = ec_enrich.convert_trip(trip_id)
-    if res.get("ok"):
-        return Response(status_code=200, headers={"HX-Refresh": "true"})
-    t = i18n.get_t(db_reader.get_language())
-    if res.get("reason") == "merged_cloud":
-        # Actionable (amber): merging the two trips would recover the data.
-        return HTMLResponse(f'<span class="text-amber-400 text-xs">⚠️ {t("ec_convert_merged")}</span>')
-    if res.get("reason") == "shared_session":
-        # Actionable (amber): Mate reads these trips as one power-on session, so the official figure
-        # covers them together — merging lets it convert the combined drive over its full distance.
-        # Name the other trips by their start time (beta #19): "the adjacent one" doesn't say which,
-        # and @michapr's was the previous one. The list also carries the count for free, so a session
-        # holding three trips no longer describes itself in the singular.
-        from html import escape as _escape          # module-local elsewhere in this file
-        _times = [c for c in (db_reader.trip_local_start_hhmm(i)
-                              for i in res.get("other_ids") or []) if c]
-        return HTMLResponse(f'<span class="text-amber-400 text-xs">⚠️ '
-                            f'{_escape(t("ec_convert_shared").format(trips=", ".join(_times)))}</span>')
-    if res.get("reason") == "implausible":
-        # The cloud returned a value, but it's an incomplete aggregation (would imply an impossible
-        # efficiency). Calm tone: the reliable SoC estimate above is deliberately kept, nothing broke.
-        return HTMLResponse(f'<span class="text-slate-400 text-xs">ℹ️ {t("ec_convert_implausible")}</span>')
-    # Not an error — the cloud just has no per-trip detail for this (often short) trip. Calm, neutral
-    # tone so it doesn't read as "something is broken": the SoC estimate above stands.
-    return HTMLResponse(f'<span class="text-slate-400 text-xs">ℹ️ {t("ec_convert_nodata")}</span>')
 
 
-@app.post("/api/trips/{trip_id}/revert-ec", response_class=HTMLResponse)
-async def trip_revert_ec(request: Request, trip_id: int):
-    """'Revert to estimate' button: undo a getEC conversion, restoring the SoC estimate that was
-    backed up at convert time. Reloads the page so the original figure reappears and the Convert
-    button comes back. Recovery path for a conversion that landed on incomplete cloud data."""
-    db_reader.revert_trip_ec(trip_id)
-    return Response(status_code=200, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/trips/{trip_id}/calc-elevation", response_class=HTMLResponse)
-async def trip_calc_elevation(request: Request, trip_id: int):
-    """'Calculate elevation' button: on-demand Open-Meteo lookup for this trip (and its merged
-    segments) — for trips predating the feature, or ones the background sweep hasn't reached/solved
-    yet. Fetches both the elevation profile and the outside temperature. On success reload the page so
-    the figures appear; on a genuine miss show an inline message and change nothing."""
-    res = elevation_enrich.recalc_trip(trip_id)
-    if res.get("ok"):
-        return Response(status_code=200, headers={"HX-Refresh": "true"})
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span class="text-slate-400 text-xs">ℹ️ {t("elevation_calc_failed")}</span>')
 
 
-@app.post("/api/trips/{trip_id}/note", response_class=HTMLResponse)
-async def set_trip_note(request: Request, trip_id: int):
-    """#107: save the trip's user note + manual driving tags (drive mode, One-Pedal). Returns a
-    small 'saved' confirmation that HTMX drops next to the button. Driving tags are manual because
-    the Leapmotor cloud doesn't expose drive mode or One-Pedal (verified on-car)."""
-    form = await request.form()
-    note = form.get("note") or ""
-    drive_mode = (form.get("drive_mode") or "").strip().lower() or None
-    op_raw = (form.get("one_pedal") or "").strip()
-    one_pedal = int(op_raw) if op_raw in ("0", "1") else None
-    db_reader.save_trip_note(trip_id, note, drive_mode=drive_mode, one_pedal=one_pedal)
-    return HTMLResponse("✓ " + i18n.get_t(db_reader.get_language())("note_saved"))
 
 
-@app.delete("/api/charges/{charge_id}")
-async def delete_charge(request: Request, charge_id: int):
-    """Permanently delete one charge session (HTMX, confirmed in the UI). Reloads the charges list,
-    so day/month/lifetime totals recompute."""
-    db_reader.delete_charge(charge_id)
-    base = request.headers.get("x-ingress-path", "")
-    return Response(status_code=200, headers={"HX-Redirect": f"{base}/charges"})
 
 
-@app.get("/api/charges/merge-preview", response_class=HTMLResponse)
-async def charges_merge_preview(request: Request, a: int, b: int, station: str = "", calendar: int = 0,
-                                year: int = 0, month: int = 0, day: int = 0, to_day: int = 0):
-    """The single charge the merge WOULD produce — figures plus the pause it swallows — so the
-    confirm step shows what changes, not just that something will. The drawer's days travel on to
-    the confirm button, so the redraw after the merge keeps them open."""
-    g = db_reader.preview_merge_charges(a, b)
-    if not g:
-        return HTMLResponse("")
-    return templates.TemplateResponse(request, "partials/charge_merge_preview.html",
-                                      _ctx(g=g, a=a, b=b, station=station, calendar_context=bool(calendar),
-                                           drawer_q=_drawer_query(year, month, day, to_day)))
 
 
 def _retarget_charges_calendar(request: Request, charge_id: int, station: str,
@@ -1531,82 +1141,12 @@ def _retarget_charges_calendar(request: Request, charge_id: int, station: str,
     return resp
 
 
-@app.post("/api/charges/merge", response_class=HTMLResponse)
-async def charges_merge(request: Request, a: int, b: int, station: str = "", calendar: int = 0,
-                        year: int = 0, month: int = 0, day: int = 0, to_day: int = 0):
-    """Join two charge rows the car split when it declared the cable gone on a pause. The earlier
-    becomes the parent. Reversible. Re-validates every guard here — the page only offers the
-    button, it does not grant the permission."""
-    res = db_reader.merge_charges(a, b)
-    if res.get("ok"):
-        resp = calendar and _retarget_charges_calendar(request, res["parent_id"], station, year, month, day, to_day)
-        return resp or Response(status_code=200, headers={"HX-Refresh": "true"})
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<div style="color:#f87171;font-size:13px;padding:6px 0">⚠️ {t("charge_merge_failed")}</div>')
 
 
-@app.post("/api/charges/unmerge", response_class=HTMLResponse)
-async def charges_unmerge(request: Request, parent: int, station: str = "", calendar: int = 0,
-                          year: int = 0, month: int = 0, day: int = 0, to_day: int = 0):
-    """Split a merged charge back into the rows the car reported (reversible — nothing was lost)."""
-    db_reader.unmerge_charges(parent)
-    resp = calendar and _retarget_charges_calendar(request, parent, station, year, month, day, to_day)
-    return resp or Response(status_code=200, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/charges/{charge_id}/note", response_class=HTMLResponse)
-async def set_charge_note(request: Request, charge_id: int):
-    """#107: save the charge's optional user note (station location, shade, reliability, weather…).
-    Returns a small 'saved' confirmation that HTMX drops next to the button, carrying the note as
-    stored, which the page writes into the note's line."""
-    from html import escape
-    form = await request.form()
-    saved = db_reader.save_charge_note(charge_id, form.get("note") or "")
-    return HTMLResponse(f'<span data-saved-note="{escape(saved)}">✓ '
-                        + i18n.get_t(db_reader.get_language())("note_saved") + "</span>")
 
 
-@app.get("/charges", response_class=HTMLResponse)
-async def charges_page(request: Request, highlight: int = 0, station: str = "", back: str = "", month: str = ""):
-    vehicle, _ = db_reader.get_vehicle()
-    place_lookup.maybe_sweep()      # a charge that just ended gets its address without waiting for the timer
-    # Read before the history: a session that closes while the page is drawn then still reads as open, and
-    # the next poll of the live panel reloads the page; read after it, the history would stay stale for good.
-    session = db_reader.open_charge()
-    stats   = db_reader.get_charge_stats()
-    prices  = db_reader.get_charge_prices()
-    status  = db_reader.get_latest_status()
-    live    = await run_in_threadpool(_charging_chart)   # it may read Home Assistant: not on the event loop
-    total   = stats.get("session_count") or 0
-    station_info = None
-    if station:
-        # Uncapped: a station reached via ?station=<key> must resolve regardless of the map's
-        # top_n cap, same as search_charges(station=...) below.
-        stations = db_reader.get_charging_stations(top_n=None)
-        station_info = next((s for s in stations if s["key"] == station), None)
-    # The calendar's Month view opens on ?month= or today — or, following a ?highlight=<id> link (e.g. a
-    # map popup), on whichever month that ONE charge actually falls on, so it isn't invisible.
-    (cal_year, cal_month), cal_open_day = _page_month(month), 0
-    if highlight:
-        hl_date = db_reader.get_charge_local_date(highlight)
-        if hl_date:
-            cal_year, cal_month, cal_open_day = hl_date.year, hl_date.month, hl_date.day
-    return templates.TemplateResponse(request, "charges.html", _ctx(
-        page="charges", vehicle=vehicle,
-        stats=stats, total=total, highlight=highlight, back_link=_back_link(back),
-        charge_types=db_reader.charge_types_localised(), prices=prices,
-        status=status, live=live, session=session, ac_dc=db_reader.get_ac_dc_stats(),
-        unconfirmed=db_reader.unconfirmed_charges_count(),
-        unconfirmed_id=db_reader.newest_unconfirmed_charge_id(),   # the banner links to it
-        station=station, station_info=station_info,
-        cal_year=cal_year, cal_month=cal_month, cal_open_day=cal_open_day,
-        cal_years=db_reader.get_charge_years(station or None),
-        charges_have_odometer=db_reader.charges_have_odometer(),
-        # Drawn here, not fetched: see _charges_calendar_ctx. The htmx load-trigger still runs on
-        # top of this — it is what re-opens the remembered day and what the ?highlight= scroll
-        # hangs off — but the history no longer DEPENDS on it coming back.
-        calendar_html=_charges_calendar_html(cal_year, cal_month, station, cal_open_day),
-    ))
 
 
 def _charges_calendar_ctx(year: int, month: int, station: str, open_day: int = 0, open_to: int = 0) -> dict:
@@ -1691,16 +1231,8 @@ def _charges_drawer_ctx(lang: str, year: int, month: int, day: int, to_day: int 
     return ctx
 
 
-def _charges_calendar_html(year: int, month: int, station: str, open_day: int = 0) -> str:
-    """The same grid as a string, for the page to embed on first paint."""
-    return templates.get_template("partials/charges_calendar_month.html").render(
-        _charges_calendar_ctx(year, month, station, open_day))
 
 
-def _render_charges_calendar(request: Request, year: int, month: int, station: str, open_day: int = 0, open_to: int = 0):
-    """Shared by /api/charges/calendar and the search endpoint's empty-filters fallback."""
-    return templates.TemplateResponse(request, "partials/charges_calendar_month.html",
-                                      _charges_calendar_ctx(year, month, station, open_day, open_to))
 
 
 def _fuel_calendar_ctx(year: int, month: int, open_day: int = 0) -> dict:
@@ -1736,192 +1268,28 @@ def _fuel_calendar_ctx(year: int, month: int, open_day: int = 0) -> dict:
     return ctx
 
 
-def _fuel_calendar_html(year: int, month: int, open_day: int = 0) -> str:
-    return templates.get_template("partials/fuel_calendar_month.html").render(
-        _fuel_calendar_ctx(year, month, open_day))
 
 
-def _render_fuel_calendar(request: Request, year: int, month: int, open_day: int = 0):
-    return templates.TemplateResponse(request, "partials/fuel_calendar_month.html",
-                                      _fuel_calendar_ctx(year, month, open_day))
 
 
-@app.get("/api/fuel/calendar", response_class=HTMLResponse)
-async def fuel_calendar(request: Request, year: int = 0, month: int = 0, open_day: int = 0):
-    """Rifornimenti Month view (HTMX partial, day totals only). Behind the SAME gate as the page it
-    belongs to: a route that serves the page's data without the page's guard hands a BEV or a
-    non-research build the very fuel history the guard exists to withhold."""
-    if _fuel_blocked():
-        return HTMLResponse("", status_code=403)
-    return _render_fuel_calendar(request, year, month, open_day)
 
 
-@app.get("/api/fuel/calendar/day", response_class=HTMLResponse)
-async def fuel_calendar_day(request: Request, year: int, month: int, day: int):
-    """One day's refuels for the Month view's day drawer. Gated like everything else fuel."""
-    if _fuel_blocked():
-        return HTMLResponse("", status_code=403)
-    lang = db_reader.get_language()
-    from datetime import date
-    return templates.TemplateResponse(request, "partials/fuel_calendar_day.html", {
-        "t": i18n.get_t(lang), "currency": db_reader.get_currency(),
-        "fuel": db_reader.get_fuel_calendar_day(year, month, day),
-        "day_label": i18n.fmt_day_month_year(lang, date(year, month, day)),
-    })
 
 
-@app.get("/api/charges/calendar", response_class=HTMLResponse)
-async def charges_calendar(request: Request, year: int = 0, month: int = 0, station: str = "",
-                           open_day: Annotated[int, Query(ge=0, le=31)] = 0,
-                           open_to: Annotated[int, Query(ge=0, le=31)] = 0):
-    """Ricariche 'calendar' Month view (HTMX partial, day totals only) — the day drawer
-    loads a day's actual charge cards lazily on click (see charges_calendar_day below),
-    so a month never ships more markup than the handful of days the user opens."""
-    return _render_charges_calendar(request, year, month, station, open_day, open_to)
 
 
-@app.get("/api/charges/calendar/day", response_class=HTMLResponse)
-async def charges_calendar_day(request: Request, year: int, month: int, day: Annotated[int, Query(ge=1, le=31)],
-                               to_day: Annotated[int, Query(ge=0, le=31)] = 0, station: str = ""):
-    """One day's charge rows for the Month view's day drawer, with that day's own totals.
-    `to_day` opens the days from `day` to it instead: totals over the range, then each day's own."""
-    lang = db_reader.get_language()
-    return templates.TemplateResponse(request, "partials/charges_calendar_day.html", {
-        "t": i18n.get_t(lang), "charge_types": db_reader.charge_types_localised(), "fmt_dur": _fmt_dur,
-        **_charges_drawer_ctx(lang, year, month, day, to_day, station),
-        "currency": db_reader.get_currency(),   # the price box is labelled in the reader's money
-        "station": station,   # so a merge/unmerge from here keeps any active station filter
-    })
 
 
-@app.get("/api/charges/search", response_class=HTMLResponse)
-async def charges_search(request: Request, q: str = "", type: str = "",
-                          cost_min: str = "", cost_max: str = "",
-                          kwh_min: str = "", kwh_max: str = "",
-                          date_from: str = "", date_to: str = "", station: str = "",
-                          year: int = 0, month: int = 0):
-    """Ricariche free-text + advanced-filter search (HTMX partial) — replaces the calendar
-    with a flat, most-recent-first list of matches (see charge_card.html). No filter at all
-    (search cleared) falls back to the calendar Month view instead of an empty list. The
-    numeric fields arrive as strings (see _opt_float) — an empty advanced-filter field must
-    never 422 the whole request (#175: htmx doesn't swap in a non-2xx response, so the
-    search silently did nothing whenever ANY unfilled number field was submitted)."""
-    n_cost_min, n_cost_max = _opt_float(cost_min), _opt_float(cost_max)
-    n_kwh_min, n_kwh_max = _opt_float(kwh_min), _opt_float(kwh_max)
-    if not any((q.strip(), type.strip(), n_cost_min is not None, n_cost_max is not None,
-                n_kwh_min is not None, n_kwh_max is not None, date_from.strip(), date_to.strip())):
-        return _render_charges_calendar(request, year, month, station)
-    lang = db_reader.get_language()
-    charges = db_reader.search_charges(
-        text=q, charge_type=type, cost_min=n_cost_min, cost_max=n_cost_max,
-        kwh_min=n_kwh_min, kwh_max=n_kwh_max, date_from=date_from, date_to=date_to,
-        station=station or None)
-    # #191 (@riri19): a result card shows "16:38 → 16:42" and nothing else — in the calendar the
-    # day is the heading above it, but a search result stands alone and the day was simply gone.
-    # He searched "Intermarché", found the session, and had to go back to the calendar to learn
-    # WHEN. Same day label the history tree uses, so the two views read alike.
-    for c in charges:
-        dt = db_reader._local_dt(c.get("started_at"))
-        c["date_label"] = i18n.fmt_day_month_year(lang, dt) if dt else c.get("date_label")   # #451: as stored
-    today = db_reader.today_local()
-    return templates.TemplateResponse(request, "partials/charges_search_results.html", {
-        "t": i18n.get_t(lang), "charge_types": db_reader.charge_types_localised(), "fmt_dur": _fmt_dur,
-        "charges": charges, "station": station,
-        # disc #263 — the period's own total, so a custom billing cycle (his is 22nd→21st) can be
-        # read off the filtered results instead of added up by hand.
-        "search_total": db_reader.charges_totals(charges),
-        # charge_card.html labels its price box in the reader's own money, and this partial is
-        # rendered on its own — it inherits nothing from _ctx. Three routes were missing it.
-        "currency": db_reader.get_currency(),
-        "year": year or today.year, "month": month or today.month,
-    })
 
 
-@app.get("/statistics", response_class=HTMLResponse)
-async def statistics(request: Request):
-    vehicle, _ = db_reader.get_vehicle()
-    grouped  = db_reader.get_stats_grouped()
-    totals   = db_reader.get_stats_summary()
-    totals["v2l_total_kwh"] = db_reader.get_v2l_total_kwh()
-    # REEV only — what the driving cost, counting every trip including the ones where the
-    # efficiency figure above deliberately goes blank because the generator was running.
-    _reev = db_reader.is_reev_car()
-    totals["reev_total"] = db_reader.reev_total_consumption() if _reev else None
-    # …and beside it what was actually bought, which Mate measures rather than derives.
-    totals["reev_spend"] = db_reader.reev_actual_spend() if _reev else None
-    # …and what the GENERATOR itself drinks while it runs (@michapr, beta #26). Gated on the DATA,
-    # not just on the markup: `wallbox_enabled` taught us that hiding a card while the figure is
-    # still computed is not a gate at all. Capability only since 4.7.0 — the litres were calibrated
-    # against a drive whose figure the owner can read in the official app (@ebagnoli, 29/09/2026:
-    # 77 km / 0.3 kWh / 4.9 L, and the cloud's own record says the same three), so the BetaTester
-    # build has no job left here. A plain electric car still reaches none of it.
-    totals["reev_fuel"] = db_reader.reev_fuel_summary() if _reev else None
-    # …and the one number that answers "plug in here, or just burn petrol?" (@ebagnoli, beta #13).
-    # Same gate as the card above — the car's capability — and gated on the DATA, not the markup:
-    # computing it for a car that must not see it is not a gate.
-    totals["reev_breakeven"] = db_reader.reev_breakeven_kwh_price() if _reev else None
-    # …and what all of it COST: every euro spent over every kilometre driven (@michapr's card, on
-    # Silvio's basis — a cost is the whole cost, not the driving's share of it). The litres burned
-    # are passed only so a car with no tank never reads the fuel table.
-    if _reev:
-        _rt = totals["reev_total"]
-        totals["cost100"] = db_reader.cost_per_100km(_rt["total_fuel_l"] if _rt else 0.0)
-    else:
-        totals["cost100"] = db_reader.cost_per_100km()
-    # …and what Mate measured but refuses to attribute: the kilometres the car covered while the
-    # cloud had nothing new to say. They are kept out of every figure above — both the distance and
-    # the charge that went with it — so this is the only place they are ever stated.
-    totals["offline_gaps"] = db_reader.offline_gaps_summary()
-    # Consumption vs outside temperature, one point per trip (the temperatures are already on the
-    # trips from the elevation enrichment). The petrol half follows the same REEV+research gate as
-    # every other fuel figure — computed for nobody else, not merely hidden.
-    efftemp = db_reader.get_efficiency_vs_temp(
-        include_fuel=_reev)
-    return templates.TemplateResponse(request, "statistics.html", _ctx(
-        page="statistics", vehicle=vehicle,
-        grouped=grouped, totals=totals, efftemp=efftemp,
-    ))
 
 
-@app.get("/report", response_class=HTMLResponse)
-async def report(request: Request, month: str | None = None):
-    from datetime import datetime, timezone
-    vehicle, _ = db_reader.get_vehicle()
-    data = db_reader.get_monthly_report(month)
-    track = db_reader.get_month_track(data["month"]) if data.get("has_data") else []
-    now_month = datetime.now(timezone.utc).astimezone(db_reader._local_tz()).strftime("%Y-%m")
-    return templates.TemplateResponse(request, "report.html", _ctx(
-        page="report", vehicle=vehicle, r=data, track=track,
-        is_current_month=(data.get("month") == now_month),
-    ))
 
 
-@app.get("/battery", response_class=HTMLResponse)
-async def battery_page(request: Request):
-    """The shell. Both figures are long sums (3.526 s together on an add-on) and each section
-    fetches its own — see partials/battery_health.html and partials/battery_vampire.html."""
-    vehicle, _ = db_reader.get_vehicle()
-    return templates.TemplateResponse(request, "battery.html", _ctx(
-        page="battery", vehicle=vehicle, last_full=db_reader.get_last_full_charge(),
-    ))
 
 
-@app.get("/api/battery-health", response_class=HTMLResponse)
-async def battery_health_section(request: Request):
-    """State of health: integrates the power samples of every qualifying charge."""
-    return templates.TemplateResponse(request, "partials/battery_health.html", _ctx(
-        health=db_reader.get_battery_health(),
-    ))
 
 
-@app.get("/api/battery-vampire", response_class=HTMLResponse)
-async def battery_vampire_section(request: Request):
-    """Vampire drain: ninety days of position rows grouped into parks."""
-    return templates.TemplateResponse(request, "partials/battery_vampire.html", _ctx(
-        vampire=db_reader.get_vampire_drain(
-            min_drop_pct=float(db_reader.get_setting("vampire_min_drop_pct", "0.2") or 0.2),
-            min_hours=float(db_reader.get_setting("vampire_min_hours", "1") or 1)),
-    ))
 
 
 # Sample REEV signals (from gm27271's real C10 REEV) for the research-only /reev?demo preview.
@@ -1938,88 +1306,6 @@ _REEV_DEMO_SIGNALS = {
 }
 
 
-@app.get("/reev", response_class=HTMLResponse)
-async def reev_page(request: Request):
-    """Dedicated, isolated REEV (range-extender) view. BETA / data-collection: it surfaces the
-    raw fuel signals we currently know (mapped from a real B10 REEV in kerniger/leapmotor-ha#46)
-    WITHOUT plumbing them into trips/charges/stats yet — those get touched only once the
-    behaviour is validated against real REEV data. Live signal fetch (no pipeline storage)."""
-    import asyncio
-    is_research = research.research_enabled()
-    # REEV is capability-gated (is_reev): a BEV owner must NEVER reach any REEV surface, on any build.
-    # The BetaTester build is no longer part of THIS gate — the fuel figures were calibrated against
-    # the owner's own app on 29/09/2026 — but it still gates the research TOOLS inside the page and
-    # the ?demo layout preview, which invents signals for a car that has none.
-    is_reev_car = db_reader.is_reev_car()
-    demo = bool(is_research and request.query_params.get("demo"))
-    if not is_reev_car and not demo:
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/")
-    vehicle, _ = db_reader.get_vehicle()
-    # Research-only preview: /reev?demo=1 renders the dashboard with sample REEV values (from a real
-    # C10 REEV) so the layout can be reviewed without a range-extender car. Inert in the official build.
-    if is_research and request.query_params.get("demo"):
-        sig = _REEV_DEMO_SIGNALS
-    else:
-        live = await asyncio.get_event_loop().run_in_executor(None, command_client.get_fresh_signals)
-        # Fall back to the last stored raw signals (research capture) when a live fetch isn't available
-        # — e.g. a replayed tester bundle, or a transient cloud hiccup — so the dashboard stays populated.
-        sig = live or (db_reader.latest_raw_signals() if is_research else {})
-    signals = sig
-
-    def f(key):
-        v = sig.get(key)
-        try:
-            return float(v) if v is not None else None
-        except (TypeError, ValueError):
-            return None
-
-    reev = {
-        "has_fuel":              sig.get("3235") is not None,   # the REEV marker
-        "fuel_level_pct":        f("3235"),                     # fuel tank level %
-        "fuel_range_km":         f("3259"),                     # range on fuel (display/adaptive)
-        "combined_range_km":     f("3261"),                     # battery + fuel (display/adaptive)
-        "battery_range_km":      f("3260"),                     # EV-only range (display/adaptive)
-        "range_mode":            f("3262"),                     # 1 on BEV; may vary on REEV
-        # Phase A — the rated/max range trio (parallel to the display one, arithmetic 3256+3257=3258).
-        "fuel_range_max_km":     f("3256"),
-        "battery_range_max_km":  f("3257"),
-        "combined_range_max_km": f("3258"),
-    }
-    # Battery side of the dual-energy picture (SoC + capacity) — from the pipeline, not a live signal.
-    status = db_reader.get_latest_status() or {}
-    reev["soc_pct"] = status.get("soc")
-    # Phase B — the cloud's own consumption (electric kWh/100km + fuel L/100km). Best-effort; only for a
-    # real REEV or the demo, so a BEV owner in research mode doesn't pay an extra cloud call for nothing.
-    consumption = None
-    if reev["has_fuel"] and request.query_params.get("demo") and is_research:
-        consumption = {"elec_kwh_100km": 17.8, "fuel_l_100km": 6.2, "fuel_mpg": 37.9}
-    elif reev["has_fuel"]:
-        consumption = await asyncio.get_event_loop().run_in_executor(
-            None, command_client.get_plugin_consumption)
-    # Absolute ELECTRIC energy (last 7 days), driver/A·C/other split — the metered getEC kWh, the
-    # counterpart to the fuel litres shown above. Reuses the 6h Statistics cache, so it only hits the
-    # cloud on a cold/stale cache (never an extra call per REEV page view).
-    energy_abs = None
-    if demo:
-        energy_abs = {"driving_kwh": 12.4, "ac_kwh": 1.9, "other_kwh": 0.8, "total_kwh": 15.1,
-                      "driving_pct": 82.1, "ac_pct": 12.6, "other_pct": 5.3}
-    elif reev["has_fuel"]:
-        import time as _t
-        _slot = _car_slot(_energy_cache)     # per-auto: la pagina REEV condivide la cache delle Statistiche
-        if not _slot["data"] or _t.time() - _slot["ts"] >= 6 * 3600:
-            eb = await asyncio.get_event_loop().run_in_executor(None, command_client.get_energy_breakdown)
-            if eb:
-                _slot["data"] = eb
-                _slot["ts"] = _t.time()
-        energy_abs = _slot["data"]
-    return templates.TemplateResponse(request, "reev.html", _ctx(
-        page="reev", vehicle=vehicle, reev=reev, consumption=consumption, signals_ok=bool(signals),
-        energy_abs=energy_abs,                        # absolute electric kWh (7-day getEC split)
-        reev_summary=db_reader.reev_fuel_summary(),   # on-board range-extender consumption (from trips)
-        demo=bool(is_research and request.query_params.get("demo")),
-        logbook_html=_logbook_list_html() if is_research else "",
-        raw_count=db_reader.count_raw_signals() if is_research else 0,
-    ))
 
 
 def _logbook_list_html() -> str:
@@ -2038,14 +1324,6 @@ def _logbook_list_html() -> str:
     return "".join(out)
 
 
-@app.post("/api/research/logbook", response_class=HTMLResponse)
-async def research_logbook_add(request: Request):
-    """BetaTester only: add a timestamped logbook note, return the refreshed list."""
-    if not research.research_enabled():
-        return Response(status_code=404)
-    form = await request.form()
-    db_reader.add_logbook_note(form.get("note", ""))
-    return HTMLResponse(_logbook_list_html())
 
 
 # Which trip columns the research bundle may carry. An allow-list on purpose — see research_export.
@@ -2084,11 +1362,6 @@ _RESEARCH_FUEL_FIELDS = (
 _research_export_lock = threading.Lock()
 
 
-@app.get("/api/research/export")
-async def research_export():
-    if not research.research_enabled():
-        return Response(status_code=404)
-    return await run_in_threadpool(_research_export_worker)
 
 
 def _research_export_worker():
@@ -2301,19 +1574,8 @@ def _build_research_export():
                     headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
-@app.get("/research/consent", response_class=HTMLResponse)
-async def research_consent_page(request: Request):
-    """One-time BetaTester consent gate (research build only)."""
-    if not research.research_enabled():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/")
-    lang = db_reader.get_language()
-    return templates.TemplateResponse(request, "consent.html", {"request": request, "t": i18n.get_t(lang)})
 
 
-@app.post("/research/consent")
-async def research_consent_accept(request: Request):
-    db_reader.set_setting("research_consent", "1")
-    return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
 
 
 def _fuel_blocked() -> bool:
@@ -2377,161 +1639,22 @@ def _fuel_ctx(request: Request, month: str = ""):
                 calendar_html=_fuel_calendar_html(cal_year, cal_month))
 
 
-@app.get("/fuel", response_class=HTMLResponse)
-async def fuel_page(request: Request, month: str = ""):
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/")
-    return templates.TemplateResponse(request, "fuel.html", _fuel_ctx(request, month))
 
 
-@app.post("/api/fuel/add", response_class=HTMLResponse)
-async def fuel_add(request: Request):
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
-    form = await request.form()
-    try:
-        liters = float(form.get("liters"))
-    except (TypeError, ValueError):
-        liters = 0.0
-    ppl = (form.get("price_per_l") or "").strip()
-    tot = (form.get("total_cost") or "").strip()
-    note = (form.get("note") or "").strip() or None
-    ts = _fuel_local_to_utc((form.get("ts") or "").strip())
-    if liters > 0 and (ppl or tot):
-        try:
-            # €/L wins if both are given (keeps the pair consistent — total is then derived from it).
-            if ppl:
-                db_reader.add_fuel_purchase(ts, liters, price_per_l=float(ppl), note=note)
-            else:
-                db_reader.add_fuel_purchase(ts, liters, total_cost=float(tot), note=note)
-        except (ValueError, TypeError):
-            pass
-    # …and tell the month calendar below to redraw, so the refuel you just typed shows up in its day
-    # instead of waiting for a page reload (beta #14).
-    return templates.TemplateResponse(request, "partials/fuel_content.html", _fuel_ctx(request),
-                                      headers={"HX-Trigger": "fuelChanged"})
 
 
-@app.post("/api/fuel/detected/confirm", response_class=HTMLResponse)
-async def fuel_detected_confirm(request: Request):
-    """"Yes, that was a refuel — here's what it cost." Mate supplies the instant and the litres; the
-    price is the one thing the cloud can never know, so it is the one field he has to fill."""
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
-    form = await request.form()
-    ppl = (form.get("price_per_l") or "").strip()
-    tot = (form.get("total_cost") or "").strip()
-    try:
-        liters = float(form.get("liters"))
-    except (TypeError, ValueError):
-        liters = 0.0
-    if ppl or tot:
-        try:
-            db_reader.confirm_fuel_detected(
-                int(form.get("id")), liters=liters or None,
-                price_per_l=float(ppl) if ppl else None,
-                total_cost=None if ppl else float(tot),
-                note=(form.get("note") or "").strip() or None)
-        except (TypeError, ValueError):
-            pass
-    return templates.TemplateResponse(request, "partials/fuel_content.html", _fuel_ctx(request),
-                                      headers={"HX-Trigger": "fuelChanged"})
 
 
-@app.post("/api/fuel/detected/dismiss", response_class=HTMLResponse)
-async def fuel_detected_dismiss(request: Request):
-    """"That was not a refuel." Tombstoned rather than deleted — see dismiss_fuel_detected."""
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
-    form = await request.form()
-    try:
-        db_reader.dismiss_fuel_detected(int(form.get("id")))
-    except (TypeError, ValueError):
-        pass
-    return templates.TemplateResponse(request, "partials/fuel_content.html", _fuel_ctx(request),
-                                      headers={"HX-Trigger": "fuelChanged"})
 
 
-@app.post("/api/fuel/{purchase_id}/auto-note", response_class=HTMLResponse)
-async def fuel_generate_auto_note(request: Request, purchase_id: int):
-    """🧭 on a refuel: writes where the car was standing into that refuel's note, so the pump
-    identifies itself instead of being typed in — asked for by @gm27271 (beta discussion #14).
-    A live reverse-geocode, so it only ever runs on a click for THIS one refuel, never as a
-    background sweep. Swaps the whole list back because the note
-    is shown inline on the row rather than in an editable field of its own."""
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
-    import asyncio
-    provider = db_reader.get_setting("geocoder_provider", "")
-    key = db_reader.get_secret("geocoder_key", "") or None
-    await asyncio.get_event_loop().run_in_executor(
-        None, db_reader.generate_fuel_auto_note, purchase_id, provider, key)
-    return templates.TemplateResponse(request, "partials/fuel_content.html", _fuel_ctx(request),
-                                      headers={"HX-Trigger": "fuelChanged"})
 
 
-@app.post("/api/fuel/delete", response_class=HTMLResponse)
-async def fuel_delete(request: Request):
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
-    form = await request.form()
-    try:
-        db_reader.delete_fuel_purchase(int(form.get("id")))
-    except (TypeError, ValueError):
-        pass
-    return templates.TemplateResponse(request, "partials/fuel_content.html", _fuel_ctx(request),
-                                      headers={"HX-Trigger": "fuelChanged"})
 
 
-@app.get("/api/fuel/{purchase_id}/edit-form", response_class=HTMLResponse)
-async def fuel_edit_form(request: Request, purchase_id: int):
-    """The inline edit row for one refuel (beta discussion #34 @pdifeo). GET — it only reads and
-    renders the pre-filled form; the write happens on /api/fuel/edit."""
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
-    p = db_reader.get_fuel_purchase(purchase_id)
-    if not p:
-        return templates.TemplateResponse(request, "partials/fuel_content.html", _fuel_ctx(request))
-    _ld = db_reader._local_dt(p.get("ts"))
-    p["ts_local_input"] = _ld.strftime("%Y-%m-%dT%H:%M") if _ld else ""
-    return templates.TemplateResponse(request, "partials/fuel_edit_row.html", _ctx(purchase=p))
 
 
-@app.get("/api/fuel/{purchase_id}/row", response_class=HTMLResponse)
-async def fuel_row(request: Request, purchase_id: int):
-    """One refuel row, re-rendered — what Annulla swaps the edit form back to, so closing the
-    editor never needs a whole-list round trip or a page reload."""
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
-    p = db_reader.get_fuel_purchase(purchase_id)
-    if not p:
-        return HTMLResponse("", status_code=200)
-    for key, src in (("ts_local", "ts"),):
-        _ld = db_reader._local_dt(p.get(src))
-        p[key] = _ld.strftime("%d/%m/%Y %H:%M") if _ld else (p.get(src) or "")
-    return templates.TemplateResponse(request, "partials/fuel_row.html", _ctx(p=p))
 
 
-@app.post("/api/fuel/edit", response_class=HTMLResponse)
-async def fuel_edit(request: Request):
-    """Apply an edit to one refuel: litres, price (€/L wins over total when both arrive, like the
-    add form), note, and the instant itself. Swaps the whole list back so the corrected row shows
-    immediately — same contract as every other fuel endpoint."""
-    if _fuel_blocked():
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
-    form = await request.form()
-    try:
-        db_reader.update_fuel_purchase(
-            int(form.get("id")),
-            liters=form.get("liters"),
-            price_per_l=(form.get("price_per_l") or "").strip(),
-            total_cost=(form.get("total_cost") or "").strip(),
-            note=(form.get("note") or "").strip(),
-            ts=_fuel_local_to_utc((form.get("ts") or "").strip()) if (form.get("ts") or "").strip() else None)
-    except (TypeError, ValueError):
-        pass   # a bad number leaves the refuel untouched — the list swap shows the unchanged row
-    return templates.TemplateResponse(request, "partials/fuel_content.html", _fuel_ctx(request),
-                                      headers={"HX-Trigger": "fuelChanged"})
 
 
 def _maint_ctx(request: Request, error: str = ""):
@@ -2551,27 +1674,8 @@ def _maint_ctx(request: Request, error: str = ""):
                 m=maintenance.chrome(lang), today=date.today().isoformat())
 
 
-@app.get("/maintenance", response_class=HTMLResponse)
-async def maintenance_page(request: Request):
-    return templates.TemplateResponse(request, "maintenance.html", _maint_ctx(request))
 
 
-@app.post("/api/maintenance/log", response_class=HTMLResponse)
-async def maintenance_log(request: Request):
-    form = await request.form()
-    vehicle, _ = db_reader.get_vehicle()
-    st = (form.get("service_type") or "").strip()
-    dt = (form.get("date") or "").strip()
-    if vehicle and st and dt:
-        try:
-            # the km field is entered in the user's unit (mi for UK/US) → store as km
-            km = units.dist_to_km(float(form.get("km"))) if (form.get("km") or "") != "" else None
-        except (TypeError, ValueError):
-            km = None
-        cost = _form_number(form.get("cost"))
-        if cost is None or cost >= 0:
-            maintenance.add_log(vehicle["id"], st, dt, km, (form.get("note") or "").strip(), cost)
-    return templates.TemplateResponse(request, "partials/maintenance_content.html", _maint_ctx(request))
 
 
 def _form_number(raw) -> "float | None":
@@ -2583,124 +1687,16 @@ def _form_number(raw) -> "float | None":
         return None
 
 
-@app.post("/api/maintenance/event", response_class=HTMLResponse)
-async def maintenance_event(request: Request):
-    """One log-book entry (D#493). A blank odometer is the one Mate read that day; a cost or an
-    odometer that is not a number is refused, not dropped."""
-    form = await request.form()
-    vehicle, _ = db_reader.get_vehicle()
-    err = ""
-    if vehicle:
-        km_raw, cost_raw = (form.get("km") or "").strip(), (form.get("cost") or "").strip()
-        km, cost = _form_number(km_raw), _form_number(cost_raw)
-        if (km_raw and km is None) or (km is not None and km < 0):
-            err = "registry_bad_km"
-        elif cost_raw and cost is None:
-            err = "registry_bad_cost"
-        else:
-            err = maintenance.add_event(vehicle["id"], (form.get("kind") or "").strip(),
-                                        (form.get("date") or "").strip(),
-                                        units.dist_to_km(km) if km is not None else None,
-                                        (form.get("note") or "").strip()[:200], cost) or ""
-    return templates.TemplateResponse(request, "partials/maintenance_content.html", _maint_ctx(request, err))
 
 
-@app.post("/api/maintenance/event/delete", response_class=HTMLResponse)
-async def maintenance_event_delete(request: Request):
-    form = await request.form()
-    vehicle, _ = db_reader.get_vehicle()
-    try:
-        event_id = int(form.get("id") or "")
-    except ValueError:
-        event_id = None
-    if vehicle and event_id is not None:
-        maintenance.delete_event(vehicle["id"], event_id)
-    return templates.TemplateResponse(request, "partials/maintenance_content.html", _maint_ctx(request))
 
 
-@app.post("/api/maintenance/tyre-prior", response_class=HTMLResponse)
-async def maintenance_tyre_prior(request: Request):
-    """The kilometres each tyre set did before Mate, typed in the user's unit."""
-    form = await request.form()
-    w, s = _form_number(form.get("winter")), _form_number(form.get("summer"))
-    err = maintenance.set_tyre_prior_km(units.dist_to_km(w) if w is not None else None,
-                                        units.dist_to_km(s) if s is not None else None) or ""
-    return templates.TemplateResponse(request, "partials/maintenance_content.html", _maint_ctx(request, err))
 
 
-@app.post("/api/maintenance/unlog", response_class=HTMLResponse)
-async def maintenance_unlog(request: Request):
-    form = await request.form()
-    vehicle, _ = db_reader.get_vehicle()
-    st = (form.get("service_type") or "").strip()
-    if vehicle and st:
-        maintenance.delete_log(vehicle["id"], st)
-    return templates.TemplateResponse(request, "partials/maintenance_content.html", _maint_ctx(request))
 
 
-@app.post("/api/maintenance/baseline", response_class=HTMLResponse)
-async def maintenance_baseline(request: Request):
-    form = await request.form()
-    dt = (form.get("date") or "").strip()
-    if dt:
-        # #112 (@Wartopia): the user now sets the delivery ODOMETER too (in their unit → store km), so a
-        # first-service bar can start from the real odometer (0 for a new car) instead of the odometer
-        # Mate happened to see on install. Blank → keep the current value.
-        try:
-            km = units.dist_to_km(float(form.get("km"))) if (form.get("km") or "").strip() != "" else None
-        except (TypeError, ValueError):
-            km = None
-        if km is None:
-            _, km, _explicit = maintenance.get_baseline()   # fall back to the current anchor km
-        maintenance.set_baseline(dt, km)
-    return templates.TemplateResponse(request, "partials/maintenance_content.html", _maint_ctx(request))
 
 
-@app.get("/map", response_class=HTMLResponse)
-async def map_page(request: Request):
-    vehicle, _ = db_reader.get_vehicle()
-    # How many trip routes to draw (get_all_track's max_trips), set from the box on the map's own
-    # legend row — same POST-Redirect-GET convention as the station-count box (save_map_trip_count
-    # below): 0 = every trip, the pre-existing behavior, so a fresh install is unaffected.
-    try:
-        trips_shown = max(0, int(db_reader.get_setting("map_trips_shown", "0")))
-    except (TypeError, ValueError):
-        trips_shown = 0
-    track    = db_reader.get_all_track(max_trips=trips_shown or None)
-    places   = db_reader.get_frequent_places()
-    # Default 1, deliberately: a station used ONCE is exactly what this layer is for (see
-    # get_charging_stations). The slider exists for the opposite taste — someone who charges
-    # in many one-off places and wants the map down to the spots they actually return to.
-    try:
-        min_sessions = max(1, int(db_reader.get_setting("map_station_min_sessions", "1")))
-    except (TypeError, ValueError):
-        min_sessions = 1
-    # How many station markers to draw (get_charging_stations' top_n), set from the box on the
-    # map's own legend row rather than buried in Settings. READ ONLY here — the box POSTs to
-    # save_map_station_count and comes back through a redirect, so the page that renders the
-    # map never writes anything.
-    try:
-        stations_top_n = max(0, int(db_reader.get_setting("map_station_top_n", "15")))
-    except (TypeError, ValueError):
-        stations_top_n = 15
-    stations = db_reader.get_charging_stations(
-        min_sessions=min_sessions, top_n=None if stations_top_n == 0 else stations_top_n)
-    # Popup markup is built client-side from this JSON (see map.html), so the currency symbol/
-    # placement/decimal-separator formatting `| money` gives every other cost on the site has to be
-    # baked in server-side here too — a bare .toFixed(2) in JS would show "13.00" with no symbol.
-    for s in stations:
-        s["cost_fmt"] = _money(s["cost"]) if s["cost"] is not None else None
-        for c in s["recent"]:
-            c["cost_fmt"] = _money(c["cost"]) if c["cost"] is not None else None
-    # The car's marker, from the Overview's own builder (D#459). The Map draws routes, not today's
-    # trip under the car, so it keeps the route's key and drops its points: the poll then sends them
-    # only if that route changes.
-    car = _last_position(db_reader.get_latest_status(), i18n.get_t(db_reader.get_language()))
-    car["track"]["segments"] = None
-    return templates.TemplateResponse(request, "map.html", _ctx(
-        page="map", vehicle=vehicle, track=track, places=places, stations=stations,
-        stations_top_n=stations_top_n, trips_shown=trips_shown, last_position=car,
-    ))
 
 
 # The pages a "←" may lead back to, by the path of the address the page passed as `back`, and what the
@@ -2738,44 +1734,8 @@ def _events_ctx(flt, request: Request, part: int = 0, version: str | None = None
             "default_range": db_reader.EVENTS_DEFAULT_RANGE, "fmt_dur": _fmt_dur}
 
 
-@app.get("/events", response_class=HTMLResponse)
-async def events_page(request: Request, q: str = "", date_from: str = "", date_to: str = "", f: str = "",
-                      range: str = ""):
-    """What the car did, day by day — the list rendered on the server at once (#240), with the
-    filters read from the URL so a link or a reload shows the same list. `f` marks a submitted
-    form: an unchecked checkbox sends nothing, so without it unchecking every group would look
-    like opening the page with no filter."""
-    vehicle, _ = db_reader.get_vehicle()
-    flt = db_reader.EventFilter.from_query(q=q, group=request.query_params.getlist("group"),
-                                           kind=request.query_params.getlist("kind"),
-                                           date_from=date_from, date_to=date_to, f=f, range=range)
-    return templates.TemplateResponse(request, "events.html",
-                                      _ctx(page="events", vehicle=vehicle, **_events_ctx(flt, request)))
 
 
-@app.get("/api/events/search", response_class=HTMLResponse)
-async def events_search(request: Request, q: str = "", date_from: str = "", date_to: str = "",
-                        f: str = "", range: str = "", part: str = "", v: str = ""):
-    """The Events list for the filters (HTMX partial). The URL follows the filters, relative so it
-    holds under the Home Assistant ingress; an empty date is no filter, never a 422 (#175). A
-    `part` after the first is only its lines, appended to the list as it scrolls; the URL stays. A
-    part of a list that changed since its first (`v`) would not join it: the list comes again whole."""
-    flt = db_reader.EventFilter.from_query(q=q, group=request.query_params.getlist("group"),
-                                           kind=request.query_params.getlist("kind"),
-                                           date_from=date_from, date_to=date_to, f=f, range=range)
-    lang = db_reader.get_language()
-    asked = int(part) if part.isdigit() else 0
-    ctx = {"t": i18n.get_t(lang), **_events_ctx(flt, request, asked, v)}
-    if asked and ctx["ev"]["part"] == asked:
-        return templates.TemplateResponse(request, "partials/events_lines.html", ctx)
-    if asked:
-        response = templates.TemplateResponse(request, "partials/events_list.html", ctx)
-        response.headers.update({"HX-Retarget": "#events-list", "HX-Reswap": "innerHTML"})
-        return response
-    response = templates.TemplateResponse(request, "partials/events_list.html", ctx)
-    # Replaced, not pushed: Back would restore htmx's copy of the page and run its scripts a second time.
-    response.headers["HX-Replace-Url"] = ctx["back"]
-    return response
 
 
 # Comfort tiles to display: (comfort_state key, capability feature that gates it, i18n label, icon).
@@ -2892,17 +1852,6 @@ def _wins_ctx() -> dict:
     return {"wins_pct": pct, "wins_stops": stops, "wins_idx": _wins_idx(stops, pct)}
 
 
-@app.get("/commands", response_class=HTMLResponse)
-async def commands(request: Request):
-    vehicle, _ = db_reader.get_vehicle()
-    status = db_reader.get_latest_status()
-    comfort = _comfort_rows(vehicle.get("vin") if vehicle else None, (vehicle or {}).get("car_type", ""))
-    return templates.TemplateResponse(request, "commands.html", _ctx(
-        page="commands", vehicle=vehicle, vin=vehicle.get("vin") if vehicle else None,
-        status=status, comfort=comfort, **_wins_ctx(),
-        ac_off_shown=capability_profile.command_shown(vehicle.get("vin") if vehicle else None, "climate_off"),
-        is_t03=(vehicle.get("car_type") or "").upper() == "T03" if vehicle else False,
-    ))
 
 
 def _parse_vehicle_status(sig: dict, vin: str | None = None, cmd_pct: int | None = None) -> dict:
@@ -2979,294 +1928,26 @@ def _parse_vehicle_status(sig: dict, vin: str | None = None, cmd_pct: int | None
     }
 
 
-@app.get("/scheduling", response_class=HTMLResponse)
-async def scheduling_page(request: Request):
-    """Charge schedule (cmd 190) + climate pre-conditioning schedule (cmd 171). Both cards lazy-load
-    their current values from the car. The climate write works on the B10 (ClimaSchedulerT01 solved
-    2026-06-07 — the old code -2 was an expired start_time, now anchored to the next occurrence)."""
-    vehicle, _ = db_reader.get_vehicle()
-    return templates.TemplateResponse(request, "scheduling.html", _ctx(
-        page="scheduling", vehicle=vehicle,
-    ))
 
 
-@app.get("/prepare-car", response_class=HTMLResponse)
-async def prepare_car_page(request: Request):
-    """One-touch vehicle preparation (cmd 360 immediate / 361 schedule). Mirrors the official app:
-    bundle A/C + seats + steering + mirror + destination, run now or on a schedule. B10/C10 only."""
-    vehicle, _ = db_reader.get_vehicle()
-    # Inert on models without the PREPARE right (e.g. T03) — hide the page like its nav link.
-    if capability_profile.model_hidden((vehicle or {}).get("car_type", ""), "prepare_car"):
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/")
-    ready_cfg = db_reader.get_ready_automation_config()
-    wins_stops = _wins_stops()
-    return templates.TemplateResponse(request, "prepare_car.html", _ctx(
-        page="prepare_car", vehicle=vehicle,
-        ready_cfg=ready_cfg, wins_stops=wins_stops,
-        # Slider INDEX for the saved windows_pct — same nearest-stop snap the Comandi page uses,
-        # so a value saved before the car's stop table changed still lands somewhere sane.
-        ready_wins_idx=_wins_idx(wins_stops, ready_cfg["windows_pct"] or 0),
-    ))
 
 
-@app.get("/vehicle", response_class=HTMLResponse)
-async def vehicle_page(request: Request):
-    vehicle, _ = db_reader.get_vehicle()
-    return templates.TemplateResponse(request, "vehicle.html", _ctx(
-        page="vehicle", vehicle=vehicle,
-    ))
 
 
-@app.get("/navigation", response_class=HTMLResponse)
-async def navigation_page(request: Request):
-    vehicle, _ = db_reader.get_vehicle()
-    status = db_reader.get_latest_status()
-    return templates.TemplateResponse(request, "navigation.html", _ctx(
-        page="navigation", vehicle=vehicle, status=status,
-    ))
 
 
-@app.get("/api/nav/geocode", response_class=JSONResponse)
-async def nav_geocode(address: str = "", city: str = ""):
-    import asyncio
-    provider = db_reader.get_setting("geocoder_provider", "")
-    key = db_reader.get_secret("geocoder_key", "") or None
-    try:
-        res = await asyncio.get_event_loop().run_in_executor(
-            None, geocode.geocode, address, city, provider, key)
-    except Exception as e:  # noqa: BLE001
-        return JSONResponse({"error": str(e)}, status_code=502)
-    if not res:
-        return JSONResponse({"error": "not_found"}, status_code=404)
-    return JSONResponse(res)
 
 
-@app.get("/api/nav/current-address", response_class=PlainTextResponse)
-async def nav_current_address():
-    import asyncio
-    status = db_reader.get_latest_status() or {}
-    lat, lon = status.get("latitude"), status.get("longitude")
-    if not lat or not lon:
-        return HTMLResponse("—")
-    provider = db_reader.get_setting("geocoder_provider", "")
-    key = db_reader.get_secret("geocoder_key", "") or None
-    try:
-        addr = await asyncio.get_event_loop().run_in_executor(
-            None, geocode.reverse_geocode, lat, lon, provider, key)
-    except Exception:  # noqa: BLE001
-        addr = None
-    # The address is OpenStreetMap's (or another geocoder's) text, which anyone can edit: plain
-    # text, so the page puts it in as text and a direct visit to this URL renders nothing.
-    return PlainTextResponse(addr or "—")
 
 
-@app.post("/api/nav/send", response_class=HTMLResponse)
-async def nav_send(request: Request):
-    import asyncio
-    form = await request.form()
-    try:
-        lat = float(form.get("lat"))
-        lon = float(form.get("lon"))
-    except (TypeError, ValueError):
-        return HTMLResponse('<span style="color:#ef4444">✗</span>', status_code=400)
-    address = (form.get("address") or "").strip()
-    name = (form.get("name") or address or "Destinazione")[:30]
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, command_client.send_destination, name, address, lat, lon)
-    t = i18n.get_t(db_reader.get_language())
-    if ok:
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {t("nav_sent")}</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.get("/api/nav/chargers", response_class=JSONResponse)
-async def nav_chargers(radius: int = 2000, q: str = "", n: int = 25):
-    """Public charging stations around the car's current position (Navigation page),
-    nearest first. OSM (keyless) + Open Charge Map (with key) + the Italian PUN.
-    `q` filters by operator/network (e.g. 'electra') — handy in dense areas where a
-    specific network sits beyond the nearest few. `n` is the page size (how many to
-    show: 25/50/100) — in a dense city the nearest 25 all sit within ~2 km, so a
-    larger `n` is what actually reaches farther out. With no `q`, an empty radius
-    auto-widens to the nearest stations within 10 km (`widened`)."""
-    import asyncio
-    status = db_reader.get_latest_status() or {}
-    lat, lon = status.get("latitude"), status.get("longitude")
-    if not lat or not lon:
-        return JSONResponse({"error": "no_position"}, status_code=404)
-    radius = max(250, min(radius, 10000))
-    q = (q or "").strip()[:40]
-    limit = n if n in (25, 50, 100) else 25
-    loop = asyncio.get_event_loop()
-    try:
-        res = await loop.run_in_executor(
-            None, charger_locator.find_nearby, lat, lon, radius, limit, q)
-        widened = False
-        # Auto-widen only the unfiltered "nearest" view: climb a radius ladder so the
-        # first non-empty rung gives a small, complete (truly-nearest) set. With an
-        # operator filter, an empty result is a real "this network isn't nearby".
-        if res == [] and not q:
-            for wider in (2500, 5000, 10000):
-                if wider <= radius:
-                    continue
-                res = await loop.run_in_executor(
-                    None, charger_locator.find_nearby, lat, lon, wider, 5)
-                if res:           # found some — stop climbing
-                    widened = True
-                    break
-                if res is None:   # transient error — handled below
-                    break
-    except Exception as e:  # noqa: BLE001
-        return JSONResponse({"error": str(e)}, status_code=502)
-    if res is None:  # every source down/rate-limited
-        return JSONResponse({"error": "unreachable"}, status_code=502)
-    return JSONResponse({"chargers": res, "widened": widened})
 
 
-@app.get("/api/vehicle-status", response_class=HTMLResponse)
-async def vehicle_status_api(request: Request):
-    if _IS_DEMO:
-        return templates.TemplateResponse(request, "partials/vehicle_status.html",
-                                          _ctx(vs=demo.vehicle_status(db_reader)))
-    import asyncio
-    vehicle, _ = db_reader.get_vehicle()
-    signals = await asyncio.get_event_loop().run_in_executor(None, command_client.get_fresh_signals)
-    vs = _parse_vehicle_status(signals, (vehicle or {}).get("vin"), _wins_pct()) if signals else None
-    return templates.TemplateResponse(request, "partials/vehicle_status.html", _ctx(vs=vs))
 
 
-@app.get("/api/tyre-history", response_class=HTMLResponse)
-async def tyre_history_api(request: Request, days: str = "30"):
-    """Each tyre's lowest and highest pressure per day, and the outside temperature's, for the chart
-    under the tyres on the Vehicle page (D#483). 30 or 90 days, anything else is 30. The axis runs
-    from the first day with a reading to today, a day without one a hole (None), never a 0. Demo
-    mode shows no history: there is none to show, and none is invented."""
-    from datetime import date, datetime, timedelta, timezone
-    period = 90 if days == "90" else 30
-    # Past the positions retention only charging rows are kept (prune_positions): a day built from
-    # them is the hours plugged in, not the day. The chart stops where the retention cuts.
-    try:
-        retention = int(db_reader.get_setting("positions_retention_days", "0") or 0)
-    except ValueError:
-        retention = 0
-    shown_days = min(period, retention) if retention > 0 else period
-    found = [] if _IS_DEMO else db_reader.get_tyre_pressure_days(shown_days)
-    chart = None
-    if found:
-        by_day = {d["day"]: d for d in found}
-        today = db_reader._local_dt(datetime.now(timezone.utc).isoformat()).date()
-        first = date.fromisoformat(found[0]["day"])
-        axis = [(first + timedelta(days=i)).isoformat() for i in range((today - first).days + 1)]
-        chart = {"period": period, "days": axis}
-        for key in ("fl", "fr", "rl", "rr", "temp"):
-            pairs = [by_day.get(d, {}).get(key) for d in axis]
-            chart[f"{key}_min"] = [p[0] if p else None for p in pairs]
-            chart[f"{key}_max"] = [p[1] if p else None for p in pairs]
-    return templates.TemplateResponse(request, "partials/tyre_history_chart.html",
-                                      _ctx(chart=chart, period=period, shown_days=shown_days))
 
 
-@app.get("/settings", response_class=HTMLResponse)
-async def settings_page(request: Request):
-    vehicle, settings = db_reader.get_vehicle()
-    prices = db_reader.get_charge_prices()
-    settings = {**settings, **prices,
-                "abrp_enabled": db_reader.get_setting("abrp_enabled", "0"),
-                "abrp_token_set": db_reader.abrp_token_in_use(),
-                "abrp_cars_without_token": db_reader.abrp_cars_without_token(),
-                "mqtt_enabled": db_reader.get_setting("mqtt_enabled", "0"),
-                "mqtt_broker": db_reader.get_setting("mqtt_broker", ""),
-                "mqtt_port": db_reader.get_setting("mqtt_port", "1883"),
-                "mqtt_user": db_reader.get_setting("mqtt_user", ""),
-                "mqtt_pass_set": bool(db_reader.get_setting("mqtt_pass", "")),
-                "mqtt_prefix": db_reader.get_setting("mqtt_prefix", "leapmotor"),
-                "mqtt_tls": db_reader.get_setting("mqtt_tls", "0"),
-                "mqtt_tls_insecure": db_reader.get_setting("mqtt_tls_insecure", "0"),
-                "mqtt_discovery": db_reader.get_setting("mqtt_discovery", "1"),
-                "geocoder_provider": db_reader.get_setting("geocoder_provider", ""),
-                "geocoder_key_set": bool(db_reader.get_setting("geocoder_key", "")),
-                "charger_locator": db_reader.get_setting("charger_locator", "0"),
-                "charger_locator_ocm_key_set": bool(db_reader.get_setting("ocm_key", "")),
-                "charger_locator_tomtom_key_set": bool(db_reader.get_setting("tomtom_key", "")),
-                "positions_retention_days": db_reader.get_setting("positions_retention_days", "0"),
-                "desktop_autostart": db_reader.get_setting("desktop_autostart", "0"),
-                "map_station_min_sessions": db_reader.get_setting("map_station_min_sessions", "1"),
-                "charge_reconstruct_min_pct": db_reader.get_setting("charge_reconstruct_min_pct", "2.0"),
-                "vampire_min_drop_pct": db_reader.get_setting("vampire_min_drop_pct", "0.2"),
-                "vampire_min_hours": db_reader.get_setting("vampire_min_hours", "1"),
-                "charge_dc_min_kw": db_reader.get_setting("charge_dc_min_kw", "11"),
-                "wallbox_auto_home": db_reader.get_setting("wallbox_auto_home", "0"),
-                "default_drive_mode": db_reader.get_setting("default_drive_mode", ""),
-                "default_one_pedal": db_reader.get_setting("default_one_pedal", ""),
-                "db_size_mb": round(db_reader.get_db_size_bytes() / 1048576, 1)}
-    from datetime import date
-    from cloud_import_policy import import_from, past_months, trips_enabled
-    settings["cloud_import_available"] = True
-    settings["cloud_import_trips"] = trips_enabled(db_reader._get())
-    # The earlier months on offer: September 2026 to last month (cloud_import_policy.FIRST_MONTH).
-    # Each says what it adds, on a line under the menu: the count does not fit inside it — at
-    # 1024 px the closed menu has 138 px and "Da settembre 2026 (6 mesi)" needs 182.
-    lang = db_reader.get_language()
-    t = i18n.get_t(lang)
-    offered = [(y, m, i18n.fmt_month_year(lang, date(y, m, 1)))
-               for y, m in past_months(db_reader.today_local())]
-
-    def span(i):
-        n, first, last = len(offered) - i, offered[i][2], offered[-1][2]
-        return (t("cloud_import_span_one").format(first=first) if n == 1
-                else t("cloud_import_span_many").format(n=n, first=first, last=last))
-
-    settings["cloud_import_months"] = [(f"{y:04d}-{m:02d}", label, span(i))
-                                       for i, (y, m, label) in enumerate(offered)]
-    chosen = import_from(db_reader._get())
-    settings["cloud_import_from"] = f"{chosen[0]:04d}-{chosen[1]:02d}" if chosen else ""
-    settings["cloud_import_span"] = next((sp for value, _, sp in settings["cloud_import_months"]
-                                          if value == settings["cloud_import_from"]),
-                                         t("cloud_import_span_none"))
-    settings["cloud_import_span_none"] = t("cloud_import_span_none")
-    # Per-card open/collapsed state for the settings accordion — saved in the DB (shared
-    # across devices). Cards start collapsed so the page stays compact, EXCEPT 'vehicle': it's
-    # tiny (model + VIN + the Logout/change-account button) and keeping it open makes the logout
-    # discoverable without hunting. The user's chevron toggles are remembered per card.
-    card_open = {k: _card_open(k, k == "vehicle") for k in _UI_CARD_KEYS}
-    # Sections still "new" to THIS user = flagged new AND not yet interacted with.
-    new_sections = {k for k in _NEW_SETTINGS_SECTIONS
-                    if db_reader.get_setting(f"card_seen_{k}", "") != "1"}
-    return templates.TemplateResponse(request, "settings.html", _ctx(
-        page="settings", vehicle=vehicle, settings=settings, card_open=card_open,
-        new_sections=new_sections,
-        charge_types=db_reader.charge_types_localised(),
-        ha_url=db_reader.get_setting("ha_url", ""),
-        ha_has_token=bool(db_reader.get_setting("ha_token", "")),
-        ha_supervisor=bool(os.environ.get("SUPERVISOR_TOKEN")),
-        # Dev/env-var mode skips the wizard, so the credentials live in the environment,
-        # not the DB — the Logout button (which clears DB creds) wouldn't apply there.
-        env_login=bool(os.environ.get("LEAPMOTOR_USER")),
-        # WHICH Leapmotor account this instance polls with (beta #13, @ebagnoli). He runs several
-        # instances on several accounts and had no way to tell them apart from inside Mate — the
-        # card named the car but never the login. Empty → the row is skipped.
-        account_user=db_reader.get_account_user(),
-        wb_keywords=db_reader.get_setting("wb_keywords", ""),
-        currencies=db_reader.CURRENCIES,
-        currency_code=db_reader.get_currency_code(),
-        timezones=db_reader.timezone_options(),
-        timezone_code=db_reader.get_timezone(),
-        diag=diagnostics.build_system_info(MATE_VERSION),
-        # The capacity actually in use, and the SoH reference. The form used to carry its own
-        # default (67.1) while the code read another (65.0) — two defaults for one value, and
-        # whichever got written first decided the reference for ever (@danielvilhena, #221).
-        capacity_kwh=db_reader.get_battery_capacity_kwh(),
-        # A car still sitting on a default Mate has since disproved (the C10 RWD's 69.9, #246).
-        # Offered, never applied: a capacity is the owner's to calibrate.
-        superseded_pack=db_reader.superseded_pack_kwh(),
-        # The charge-detection floor set above what the car draws — the detector switched
-        # off by a slider, which shows up as half a charge rather than none (#250).
-        charge_floor_peak=db_reader.charge_threshold_too_high(),
-        capacity_nominal=db_reader.get_soh_reference_kwh() or "",
-        # Written by the poller when it hears another Mate on our own topic prefix (BetaTester #13).
-        # Shown beside the prefix field, which is where the fix lives.
-        mqtt_collision=_mqtt_collision(),
-        cn_auth_status=(lambda: __import__("china_adapter").get_china_auth_status())() if is_china(db_reader.DB_PATH) else None,
-    ))
 
 
 def _mqtt_collision():
@@ -3295,94 +1976,16 @@ def _mqtt_collision():
     return out
 
 
-@app.get("/costs", response_class=HTMLResponse)
-async def costs_page(request: Request):
-    """Charging-costs page: base per-type prices + time-of-use bands."""
-    vehicle, settings = db_reader.get_vehicle()
-    prices = db_reader.get_charge_prices()
-    cfg = db_reader.get_cost_config()
-    return templates.TemplateResponse(request, "costs.html", _ctx(
-        page="costs", vehicle=vehicle,
-        **db_reader.charging_places_context(),
-        settings={**settings, **prices},
-        charge_types=db_reader.charge_types_localised(),
-        cost_mode=cfg["mode"], cost_modes=cfg["modes"], tou_method=cfg["method"],
-        tou_bands_json=_script_json(cfg["bands"]), cost_modes_json=_script_json(cfg["modes"]),
-    ))
 
 
-@app.post("/api/settings/charging-places", response_class=HTMLResponse)
-async def save_charging_place(request: Request):
-    form = await request.form()
-    try:
-        db_reader.save_charging_place(form)
-    except ValueError as exc:
-        return HTMLResponse(i18n.get_t(db_reader.get_language())(str(exc)), status_code=400)
-    return RedirectResponse(request.headers.get("x-ingress-path", "") + "/costs#charging-places", status_code=303)
 
 
-@app.get("/api/charges/{charge_id}/place", response_class=HTMLResponse)
-async def charge_place_picker(request: Request, charge_id: int):
-    row = db_reader._get().execute("SELECT * FROM charges WHERE id=? AND vehicle_id=?",
-                                  (charge_id, db_reader._current_vehicle_id())).fetchone()
-    if not row:
-        return HTMLResponse("", status_code=404)
-    return templates.TemplateResponse(request, "partials/charge_place_picker.html", _ctx(
-        charge=dict(row), charge_types=db_reader.charge_types_localised(),
-        **db_reader.charging_places_context()))
 
 
-@app.post("/api/charges/{charge_id}/place", response_class=HTMLResponse)
-async def set_charge_place(request: Request, charge_id: int):
-    """Assigning (or clearing) a place used to answer with `HX-Refresh` — a full page reload that
-    lost whatever day/tab the owner had open, just to update a few kB of HTML. It changes the same
-    things a badge click does (type + cost) plus the place line beside it, so it now redraws
-    exactly those, the same way /type, /cost and /free already do: the place line is this
-    request's own target, the badge and the 📍 line (a place names the charge first) are passengers
-    swapped out-of-band."""
-    form = await request.form()
-    try:
-        charge = db_reader.assign_charging_place(charge_id, int(form.get("place_id") or 0))
-    except ValueError as exc:
-        key = str(exc) if str(exc).startswith('place_') else 'place_invalid'
-        return HTMLResponse(i18n.get_t(db_reader.get_language())(key), status_code=400)
-    t = i18n.get_t(db_reader.get_language())
-    cost_title = t("cost_basis_ac") if (charge.get("location_type") == "HOME" and charge.get("ac_energy_kwh")) \
-        else t("cost_basis_dc")
-    place_html = templates.env.get_template("partials/charge_place_line.html").render(charge=charge, t=t)
-    badge_html = templates.env.get_template("partials/charge_type_badge.html").render(
-        charge=charge, charge_types=db_reader.charge_types_localised(),
-        currency=db_reader.get_currency(), t=t, cost_oob=True, cost_title=cost_title, badge_oob=True)
-    db_reader.charge_places([charge])
-    loc_html = templates.env.get_template("partials/charge_location.html").render(charge=charge, t=t, loc_oob=True)
-    return HTMLResponse(place_html + badge_html + loc_html)
 
 
-@app.get("/wallbox", response_class=HTMLResponse)
-async def wallbox_page(request: Request, month: str = ""):
-    """Wallbox page — only reachable when enabled in Settings. Data wiring to
-    Home Assistant comes next; for now this previews the intended layout."""
-    if db_reader.get_setting("wallbox_enabled", "0") != "1":
-        return RedirectResponse(request.headers.get("x-ingress-path", "") + "/settings")
-    vehicle, _ = db_reader.get_vehicle()
-    cal_year, cal_month = _page_month(month)
-    return templates.TemplateResponse(request, "wallbox.html", _ctx(
-        page="wallbox", vehicle=vehicle,
-        configured=ha_client.is_configured() and bool(ha_client.get_mapping()),
-        cal_year=cal_year, cal_month=cal_month,
-        cal_years=db_reader.get_wallbox_years(),
-        calendar_html=_wallbox_calendar_html(cal_year, cal_month),   # drawn, not fetched
-    ))
 
 
-@app.post("/api/settings/wallbox")
-async def save_wallbox(request: Request):
-    """Toggle the Wallbox feature. Saved to the DB, then the page is reloaded
-    (HX-Refresh) so the sidebar shows/hides the Wallbox entry immediately."""
-    form = await request.form()
-    enabled = "1" if form.get("wallbox_enabled") in ("1", "on", "true") else "0"
-    db_reader.set_setting("wallbox_enabled", enabled)
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
 def _ha_test_html() -> str:
@@ -3406,162 +2009,26 @@ def _ha_test_html() -> str:
     return f'<span style="color:#f87171;font-size:13px">✗ {_esc(str(err))}</span>'
 
 
-@app.post("/api/settings/ha", response_class=HTMLResponse)
-async def save_ha(request: Request):
-    """Save the standalone HA URL + Long-Lived token, then test the connection."""
-    form = await request.form()
-    if "ha_url" in form:
-        db_reader.set_setting("ha_url", (form.get("ha_url") or "").strip())
-    if form.get("ha_token"):  # don't wipe a saved token on an empty submit
-        db_reader.set_secret("ha_token", form.get("ha_token").strip())
-    db_reader.set_setting("wallbox_active_profile", "")  # settings edited directly → stale
-    return HTMLResponse(_ha_test_html())
 
 
-@app.get("/api/wallbox/test", response_class=HTMLResponse)
-async def wallbox_test(request: Request):
-    return HTMLResponse(_ha_test_html())
 
 
-@app.get("/api/wallbox/status", response_class=HTMLResponse)
-async def wallbox_status(request: Request):
-    """A small live connection dot — green when HA actually answers, red otherwise.
-    Works for both add-on (Supervisor) and standalone (URL+token)."""
-    t = i18n.get_t(db_reader.get_language())
-    ok = ha_client.test_connection().get("ok")
-    if ok:
-        return HTMLResponse(
-            '<span class="inline-flex items-center gap-1.5 text-xs text-emerald-400">'
-            '<span class="w-2 h-2 rounded-full bg-emerald-400"></span>' + t("ha_status_ok") + '</span>')
-    return HTMLResponse(
-        '<span class="inline-flex items-center gap-1.5 text-xs text-red-400">'
-        '<span class="w-2 h-2 rounded-full bg-red-400"></span>' + t("ha_status_ko") + '</span>')
 
 
-@app.get("/api/wallbox/entities", response_class=HTMLResponse)
-async def wallbox_entities(request: Request, show_all: int = 0):
-    """Lazy-loaded entity picker: discovered HA entities + role selects,
-    pre-filled with the saved mapping or an auto-detected best guess.
-
-    show_all=1 (advanced mode, issue #21): list EVERY sensor/number entity instead of just
-    charger-named/typed ones, and skip the device-narrowing filter — so foreign-language names
-    or a generic energy-meter/relay (not a branded wallbox) can be mapped manually."""
-    advanced = bool(show_all)
-    all_entities = ha_client.list_entities(only_wallbox=not advanced)
-    # Auto-detected defaults for any role, overridden by what the user saved →
-    # new roles get a sensible pre-fill while saved choices are preserved.
-    mapping = {**ha_client.auto_map(all_entities), **ha_client.get_mapping()}
-    if advanced:
-        # Keep only mappable domains (sensor/number) so the dropdowns stay usable.
-        entities = [e for e in all_entities
-                    if e["entity_id"].split(".", 1)[0] in ("sensor", "number", "input_number")]
-        # Advanced mode is the manual escape hatch → no per-role unit narrowing.
-        role_entities = {role: entities for role in ha_client.WB_ROLES}
-    else:
-        # Offer only the wallbox device's own sensors in the dropdowns (not every HA entity)…
-        entities = ha_client.filter_device_entities(all_entities, mapping)
-        # …and, per role, only the sensors whose unit fits (kW for power, kWh for energy, …) so a
-        # wrong-unit pick can't corrupt the stored data. The saved choice is always kept visible.
-        role_entities = {role: ha_client.entities_for_role(role, entities, mapping.get(role))
-                         for role in ha_client.WB_ROLES}
-    return templates.TemplateResponse(request, "partials/wallbox_entities.html", _ctx(
-        role_entities=role_entities, mapping=mapping, roles=ha_client.WB_ROLES, show_all=advanced,
-        wb_max_power_static=db_reader.get_setting("wb_max_power_static", ""),
-        wb_max_power_unit=db_reader.get_setting("wb_max_power_unit", "kW") or "kW",
-    ))
 
 
-@app.post("/api/settings/wallbox-entities", response_class=HTMLResponse)
-async def save_wallbox_entities(request: Request):
-    form = await request.form()
-    mapping = {role: form.get(role, "").strip()
-               for role in ha_client.WB_ROLES if form.get(role, "").strip()}
-    db_reader.set_setting("wallbox_entities", json.dumps(mapping))
-    # #111: optional static "max available" value — used only when no sensor is mapped for it (display).
-    static_unit = (form.get("max_power_static_unit", "kW") or "kW").strip()
-    db_reader.set_setting("wb_max_power_static", (form.get("max_power_static", "") or "").strip())
-    db_reader.set_setting("wb_max_power_unit", static_unit if static_unit in ("kW", "A") else "kW")
-    db_reader.set_setting("wallbox_active_profile", "")  # settings edited directly → stale
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("wallbox_saved")}</span>')
 
 
-@app.post("/api/settings/wallbox-keywords", response_class=HTMLResponse)
-async def save_wallbox_keywords(request: Request):
-    """Save custom wallbox keywords for entity filtering."""
-    form = await request.form()
-    keywords = (form.get("wb_keywords", "") or "").strip()
-    db_reader.set_setting("wb_keywords", keywords)
-    db_reader.set_setting("wallbox_active_profile", "")  # settings edited directly → stale
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("wallbox_saved")}</span>')
 
 
-@app.post("/api/settings/wallbox-auto-home", response_class=HTMLResponse)
-async def save_wallbox_auto_home(request: Request):
-    """Opt-in: auto-assign HOME to charges the wallbox measured (idea: @hubcasale, PR #47).
-    On enable, sweep immediately so the pending backlog is confirmed right away and the
-    feedback can say how many — costs go through the same engine as a manual confirm."""
-    form = await request.form()
-    val = "1" if form.get("wallbox_auto_home") in ("1", "on", "true") else "0"
-    db_reader.set_setting("wallbox_auto_home", val)
-    n = db_reader.auto_confirm_home_charges() if val == "1" else 0
-    t = i18n.get_t(db_reader.get_language())
-    msg = t("wallbox_saved") + (" · " + t("wallbox_auto_home_applied").format(n=n) if n else "")
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{msg}</span>')
 
 
-@app.post("/api/settings/home-charges-default", response_class=HTMLResponse)
-async def save_home_charges_default(request: Request):
-    """Opt-in (disc #255, @CartusGress): while on, a NEW charge is born HOME instead of unclassified —
-    for an install with no wallbox/HA that always charges at home. Forward-only (the past backlog is
-    left as it was; retagging it is a separate, deliberate act) and editable afterwards for the rare
-    public one. Enabling is guarded by an explicit confirm in the box, so a stray click can't flip it.
-    Returns the box re-rendered with the new state."""
-    form = await request.form()
-    val = "1" if form.get("home_charges_default") in ("1", "on", "true") else "0"
-    db_reader.set_setting("home_charges_default", val)
-    return templates.TemplateResponse(request, "partials/home_default_box.html",
-                                      _ctx(home_charges_default=(val == "1")))
 
 
-@app.post("/api/settings/trip-defaults", response_class=HTMLResponse)
-async def save_trip_defaults(request: Request):
-    """#119: app-level defaults that pre-fill a NEW trip's drive mode / One-Pedal. The cloud never
-    reports either (verified on-car), so they can only be tagged by hand — this spares a fixed-habit
-    driver from re-tagging every trip. "" = keep 'not set' (the historical behaviour). Existing trips
-    are left untouched: this only seeds trips created from now on."""
-    form = await request.form()
-    dm = (form.get("default_drive_mode") or "").strip().lower()
-    db_reader.set_setting("default_drive_mode", dm if dm in db_reader.DRIVE_MODES else "")
-    op = (form.get("default_one_pedal") or "").strip()
-    db_reader.set_setting("default_one_pedal", op if op in ("0", "1") else "")
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("trip_defaults_saved")}</span>')
 
 
-@app.post("/api/settings/outside-temp", response_class=HTMLResponse)
-async def save_outside_temp(request: Request):
-    """Opt-in live outside temperature (Open-Meteo) — feeds the Overview tile, the MQTT sensor and each
-    trip's own temperature (disc #261, @wlighter). The car's position leaves the device for the weather
-    lookup, so it is off by default."""
-    form = await request.form()
-    val = "1" if form.get("outside_temp_enabled") in ("1", "on", "true") else "0"
-    db_reader.set_setting("outside_temp_enabled", val)
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("retention_saved")}</span>')
 
 
-@app.post("/api/settings/elevation", response_class=HTMLResponse)
-async def save_elevation(request: Request):
-    """The switch for the lookup of a trip's elevation and temperature (elevation_enrich): a few
-    minutes after a trip ends its GPS track goes to Open-Meteo. On unless switched off here; the
-    'Calculate elevation' button on a trip's page looks that one trip up either way."""
-    form = await request.form()
-    val = "1" if form.get("elevation_enabled") in ("1", "on", "true") else "0"
-    db_reader.set_setting("elevation_enabled", val)
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("retention_saved")}</span>')
 
 
 # ── Wallbox saved profiles ───────────────────────────────────────────────────
@@ -3581,125 +2048,14 @@ def _set_wallbox_profiles(profiles: list) -> None:
     db_reader.set_setting("wallbox_profiles", json.dumps(profiles, separators=(",", ":")))
 
 
-@app.get("/api/settings/wallbox-profiles", response_class=HTMLResponse)
-async def wallbox_profiles_list(request: Request):
-    """Lazy-load the profiles picker panel (embedded in the wallbox settings card)."""
-    return templates.TemplateResponse(request, "partials/wallbox_profiles.html", _ctx(
-        profiles=_get_wallbox_profiles(), wb_profile_error=None,
-    ))
 
 
-@app.post("/api/settings/wallbox-profiles/save", response_class=HTMLResponse)
-async def wallbox_profile_save(request: Request):
-    """Snapshot the active wallbox settings (HA URL, token, keywords, entity mapping,
-    energy prices and wallbox flags) under a user-chosen name so it can be restored
-    later with one click."""
-    import uuid
-    form = await request.form()
-    name = (form.get("name") or "").strip()
-    t = i18n.get_t(db_reader.get_language())
-    profiles = _get_wallbox_profiles()
-    if not name:
-        return templates.TemplateResponse(request, "partials/wallbox_profiles.html", _ctx(
-            profiles=profiles,
-            wb_profile_error=t("wb_profile_name_required"),
-        ))
-    if any(p["name"].strip().lower() == name.lower() for p in profiles):
-        return templates.TemplateResponse(request, "partials/wallbox_profiles.html", _ctx(
-            profiles=profiles,
-            wb_profile_error=t("wb_profile_name_taken"),
-        ))
-    prices = db_reader.get_charge_prices()
-    profiles.append({
-        "id": uuid.uuid4().hex[:8],
-        "name": name,
-        "ha_url":            db_reader.get_setting("ha_url", ""),
-        "ha_token":          db_reader.get_setting("ha_token", ""),   # stored encrypted
-        "wb_keywords":       db_reader.get_setting("wb_keywords", ""),
-        "wallbox_entities":  db_reader.get_setting("wallbox_entities", ""),
-        "wallbox_enabled":   db_reader.get_setting("wallbox_enabled", "0"),
-        "wallbox_auto_home": db_reader.get_setting("wallbox_auto_home", "0"),
-        "price_home_kwh":    prices.get("price_home_kwh"),
-        "price_ac_kwh":      prices.get("price_ac_kwh"),
-        "price_fast_kwh":    prices.get("price_fast_kwh"),
-        "price_hpc_kwh":     prices.get("price_hpc_kwh"),
-    })
-    _set_wallbox_profiles(profiles)
-    new_id = profiles[-1]["id"]
-    db_reader.set_setting("wallbox_active_profile", new_id)
-    return templates.TemplateResponse(request, "partials/wallbox_profiles.html", _ctx(
-        profiles=profiles, wb_profile_error=None,
-    ))
 
 
-@app.post("/api/settings/wallbox-profiles/{profile_id}/load", response_class=HTMLResponse)
-async def wallbox_profile_load(request: Request, profile_id: str):
-    """Restore a saved wallbox profile as the active configuration and reload the page."""
-    t = i18n.get_t(db_reader.get_language())
-    profiles = _get_wallbox_profiles()
-    # Guard: refuse to switch while a charge session is open (switching mid-charge would blend
-    # two physical wallboxes into the same session's energy counter).
-    if db_reader.open_charge():
-        return templates.TemplateResponse(request, "partials/wallbox_profiles.html", _ctx(
-            profiles=profiles,
-            wb_profile_error=t("wb_profile_charging_blocked"),
-        ))
-    profile = next((p for p in profiles if p["id"] == profile_id), None)
-    if profile is None:
-        return templates.TemplateResponse(request, "partials/wallbox_profiles.html", _ctx(
-            profiles=profiles,
-            wb_profile_error=t("wb_profile_not_found"),
-        ))
-    db_reader.set_setting("ha_url", profile.get("ha_url", ""))
-    if profile.get("ha_token"):
-        db_reader.set_setting("ha_token", profile["ha_token"])  # already encrypted
-    db_reader.set_setting("wb_keywords", profile.get("wb_keywords", ""))
-    db_reader.set_setting("wallbox_entities", profile.get("wallbox_entities", ""))
-    db_reader.set_setting("wallbox_enabled", profile.get("wallbox_enabled", "0"))
-    db_reader.set_setting("wallbox_auto_home", profile.get("wallbox_auto_home", "0"))
-    for price_key in ("price_home_kwh", "price_ac_kwh", "price_fast_kwh", "price_hpc_kwh"):
-        val = profile.get(price_key)
-        if val is not None:
-            try:
-                db_reader.update_charge_price(price_key, float(val))
-            except (ValueError, TypeError):
-                pass
-    db_reader.set_setting("wallbox_active_profile", profile_id)
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/settings/wallbox-profiles/{profile_id}/delete", response_class=HTMLResponse)
-async def wallbox_profile_delete(request: Request, profile_id: str):
-    """Remove a saved wallbox profile (irreversible). Clears the active-profile
-    indicator if the deleted one was the one currently in use."""
-    profiles = [p for p in _get_wallbox_profiles() if p["id"] != profile_id]
-    _set_wallbox_profiles(profiles)
-    if db_reader.get_setting("wallbox_active_profile", "") == profile_id:
-        db_reader.set_setting("wallbox_active_profile", "")
-    return templates.TemplateResponse(request, "partials/wallbox_profiles.html", _ctx(
-        profiles=profiles, wb_profile_error=None,
-    ))
 
 
-@app.get("/api/wallbox/live", response_class=HTMLResponse)
-async def wallbox_live(request: Request):
-    wb = ha_client.get_live()
-    wb["cost"] = db_reader.latest_home_charge_cost()  # cost comes from Mate's charges, not HA
-    # "Session energy" is the SESSION, not the meter's lifetime total: ha_client returns the energy
-    # sensor raw, which for a cumulative `_total` reads the whole life of the meter (@michapr's 162.58
-    # kWh, beta #37). Read the reset-safe running sum the poller keeps on the open charge instead;
-    # None when nothing is charging → the tile shows "—".
-    wb["energy_kwh"] = db_reader.open_charge_session_energy()
-    status = db_reader.get_latest_status()
-    # Session metrics only make sense when THIS car is on the wallbox — otherwise the
-    # live reading could be another vehicle charging on the same wallbox.
-    car_plugged = bool(status and status.get("cable_connected"))
-    # …and the warning that says so has to name the car the owner actually has. It said "B10" to
-    # everyone until #248 (@Ng-EY, a C10 owner): a line about WHICH vehicle the numbers belong to
-    # is the worst place to get the vehicle wrong. Empty before the poller has seen the car.
-    vehicle, _ = db_reader.get_vehicle()
-    return templates.TemplateResponse(request, "partials/wallbox_live.html", _ctx(
-        wb=wb, car_plugged=car_plugged, car_model=(vehicle or {}).get("car_type") or ""))
 
 
 def _wallbox_sessions_grouped() -> list:
@@ -3743,12 +2099,6 @@ def _wallbox_sessions_grouped() -> list:
     return trees
 
 
-@app.get("/api/wallbox/sessions", response_class=HTMLResponse)
-async def wallbox_sessions(request: Request):
-    """Year/month/day history tree with the AC-vs-DC kWh comparison per session."""
-    return templates.TemplateResponse(request, "partials/wallbox_sessions.html", _ctx(
-        tree=_wallbox_sessions_grouped(),
-    ))
 
 
 def _wallbox_day_sessions(year: int, month: int, day: int) -> list:
@@ -3797,50 +2147,14 @@ def _wallbox_calendar_ctx(year: int, month: int, open_day: int = 0) -> dict:
     return ctx
 
 
-def _wallbox_calendar_html(year: int, month: int, open_day: int = 0) -> str:
-    return templates.get_template("partials/wallbox_calendar_month.html").render(
-        _wallbox_calendar_ctx(year, month, open_day))
 
 
-@app.get("/api/wallbox/calendar", response_class=HTMLResponse)
-async def wallbox_calendar(request: Request, year: int = 0, month: int = 0, open_day: int = 0):
-    """The HTMX side of the grid above."""
-    return templates.TemplateResponse(request, "partials/wallbox_calendar_month.html",
-                                      _wallbox_calendar_ctx(year, month, open_day))
 
 
-@app.get("/api/wallbox/calendar/day", response_class=HTMLResponse)
-async def wallbox_calendar_day(request: Request, year: int, month: int, day: int):
-    """One day's sessions for the Month view's day drawer."""
-    lang = db_reader.get_language()
-    from datetime import date
-    return templates.TemplateResponse(request, "partials/wallbox_calendar_day.html", {
-        "t": i18n.get_t(lang),
-        "sessions": _wallbox_day_sessions(year, month, day),
-        "day_label": i18n.fmt_day_month_year(lang, date(year, month, day)),
-    })
 
 
-@app.get("/api/wallbox/compare-chart", response_class=HTMLResponse)
-async def wallbox_compare_chart(request: Request):
-    """Comparison chart for a picked charge session (Wallbox-page session selector)."""
-    try:
-        cid = int(request.query_params.get("charge_id"))
-    except (TypeError, ValueError):
-        return HTMLResponse('<div class="text-sm text-slate-500 py-2">—</div>')
-    curve = db_reader.get_charge_power_curve(cid)
-    home = db_reader.is_home_charge(cid)
-    wb_power = _wallbox_overlay(curve, home)
-    return templates.TemplateResponse(request, "partials/charge_power_chart.html", _ctx(
-        cid=cid, wb_power=wb_power, **curve))
 
 
-@app.get("/api/wallbox/control", response_class=HTMLResponse)
-async def wallbox_control(request: Request):
-    """Max-current control (loaded once; does NOT auto-refresh, so a drag isn't wiped)."""
-    return templates.TemplateResponse(request, "partials/wallbox_control.html", _ctx(
-        cfg=ha_client.get_max_current_config(), applied=None,
-    ))
 
 
 def _wallbox_totals() -> dict:
@@ -3858,284 +2172,32 @@ def _wallbox_totals() -> dict:
     return db_reader.wallbox_ac_dc_totals(db_reader._wallbox_home_charges_raw())
 
 
-@app.get("/api/wallbox/summary", response_class=HTMLResponse)
-async def wallbox_summary(request: Request):
-    """Control row: max-current tile + lifetime AC/DC/efficiency total tiles."""
-    return templates.TemplateResponse(request, "partials/wallbox_summary.html", _ctx(
-        cfg=ha_client.get_max_current_config(), applied=None, totals=_wallbox_totals(),
-    ))
 
 
-@app.post("/api/wallbox/max-current", response_class=HTMLResponse)
-async def wallbox_set_max_current(request: Request):
-    form = await request.form()
-    try:
-        val = float(form.get("max_current"))
-    except (TypeError, ValueError):
-        val = None
-    ok = ha_client.set_max_current(val) if val is not None else False
-    # Show the value the user JUST set (optimistic), keeping the entity's min/max/step/unit. HA's
-    # number.set_value is async and a device-backed wallbox entity often still reports the old/idle
-    # value (frequently 0) for a moment, so re-reading immediately would snap the slider back to 0.
-    cfg = ha_client.get_max_current_config()
-    if ok and val is not None and cfg:
-        cfg = {**cfg, "value": val}
-    return templates.TemplateResponse(request, "partials/wallbox_control.html", _ctx(
-        cfg=cfg, applied=ok,
-    ))
 
 
 # ── Charge type update (HTMX) ────────────────────────────────────────────────
 
-@app.post("/api/charges/{charge_id}/type", response_class=HTMLResponse)
-async def set_charge_type(request: Request, charge_id: int):
-    """Re-tag a charge's physical type. What it costs is a SEPARATE question now — see
-    /api/charges/{id}/cost — so this never touches a manually-typed price, on purpose:
-    `update_charge_type` preserves it by itself whenever the charge is already cost_manual."""
-    form = await request.form()
-    location_type = form.get("location_type", "HOME")
-    # The charger's own kWh (#222) is NOT read here: it has its own endpoint below, so re-tagging a
-    # charge can never touch a number the owner typed, and typing that number can never re-tag it.
-    charge = db_reader.update_charge_type(charge_id, location_type)
-    t = i18n.get_t(db_reader.get_language())
-    cost_title = t("cost_basis_ac") if (location_type == "HOME" and charge.get("ac_energy_kwh")) \
-        else t("cost_basis_dc")
-    return templates.TemplateResponse(request, "partials/charge_type_badge.html", {
-        "charge": charge,
-        "charge_types": db_reader.charge_types_localised(),
-        "currency": db_reader.get_currency(),   # the price box is labelled in the reader's money
-        "t": t,                   # the partial's #120 free toggle (HOME) needs the translator
-        "cost_oob": True,         # also refresh the cost cell (it changes with the type/basis)
-        "cost_title": cost_title,
-        "badge_oob": False,       # this route's own div IS the primary target, not a passenger
-    })
 
 
-@app.post("/api/charges/{charge_id}/cost", response_class=HTMLResponse)
-async def set_charge_cost(request: Request, charge_id: int):
-    """The pencil-cost field: the REAL total paid, independent of the charge's type — what the
-    'Manual' badge used to conflate. Unlike gross-kwh/solar-kwh below, the box opens PRE-FILLED
-    with the current effective cost, so a genuinely empty submission is a deliberate CLEAR (back to
-    the computed default), not "leave it alone". See `set_charge_cost`'s docstring in db_reader.
-
-    ⚠️ Empty and UNPARSEABLE are not the same thing, and must not collapse into it: typing "18,45€"
-    (a stray currency symbol, a typo) is not a clear, and reading it as one silently deleted a price
-    the owner had already typed, replacing it with the computed estimate — found in review. Only a
-    field that is empty after stripping is a clear; anything else that fails to parse is REJECTED —
-    the charge is re-rendered exactly as it already was, nothing written."""
-    form = await request.form()
-    raw = str(form.get("cost", "")).strip()
-    if not raw:
-        charge = db_reader.set_charge_cost(charge_id, None)          # deliberate clear
-    else:
-        try:
-            cost = max(0.0, float(raw.replace(",", ".")))
-        except (ValueError, TypeError):
-            charge = db_reader.get_charge(charge_id)                 # reject: leave it alone
-        else:
-            charge = db_reader.set_charge_cost(charge_id, cost)
-    t = i18n.get_t(db_reader.get_language())
-    # The WHOLE type selector — pencil, badge and menu — not the pencil alone: a price typed on a
-    # charge with no type turns it "✎ Manual" (add-on #2), and the menu's Manual row posts here too.
-    return templates.TemplateResponse(request, "partials/charge_type_badge.html", {
-        "charge": charge,
-        "charge_types": db_reader.charge_types_localised(),
-        "t": t,
-        "currency": db_reader.get_currency(),
-        "cost_oob": True,   # the cost cell's default/billed indicator changes with this
-        "badge_oob": False,
-    })
 
 
-@app.post("/api/charges/{charge_id}/gross-kwh", response_class=HTMLResponse)
-async def set_charge_gross_kwh(request: Request, charge_id: int):
-    """#222 @ghuaywen-ai — the kWh the charger's own display said it delivered, typed by the owner.
-
-    The box it comes from opens only on purpose and always opens EMPTY, so this route has to read an
-    empty field as "leave it alone": an accidental open followed by Enter must change nothing. A
-    zero is the deliberate way back — it reads as never-typed everywhere and the cost returns to the
-    measured basis. Anything unparseable is treated as empty rather than as a zero, because a typo
-    must not silently wipe a good figure."""
-    form = await request.form()
-    gross_kwh = None
-    _g = str(form.get("gross_kwh", "")).strip().replace(",", ".")
-    if _g:
-        try:
-            gross_kwh = max(0.0, min(float(_g), 500.0))
-        except (ValueError, TypeError):
-            gross_kwh = None
-    charge = db_reader.set_charge_gross_kwh(charge_id, gross_kwh)
-    t = i18n.get_t(db_reader.get_language())
-    return templates.TemplateResponse(request, "partials/charge_gross_kwh.html", {
-        "charge": charge,
-        "t": t,
-        "cost_oob": True,   # the cost is billed on this figure when there is no meter — refresh it
-    })
 
 
-@app.post("/api/charges/{charge_id}/solar-kwh", response_class=HTMLResponse)
-async def set_charge_solar_kwh(request: Request, charge_id: int):
-    """#272 @kingean93 — the kWh of this charge that came off the owner's own roof.
-
-    Same reading rules as its twin above: an empty box means "leave it alone", a zero is the
-    deliberate way to take a wrong figure back, and anything unparseable is treated as empty rather
-    than as a zero so a typo cannot wipe a good number.
-
-    A figure larger than the energy the wallbox measured comes back as a refusal, not a clamp — the
-    reader hands the partial `error`/`max` and the box stays open with the reason showing. That is
-    the mistake this field exists to catch: typing what you BOUGHT where the solar goes."""
-    form = await request.form()
-    solar_kwh = None
-    _s = str(form.get("solar_kwh", "")).strip().replace(",", ".")
-    if _s:
-        try:
-            solar_kwh = max(0.0, min(float(_s), 500.0))
-        except (ValueError, TypeError):
-            solar_kwh = None
-    charge = db_reader.set_charge_solar_kwh(charge_id, solar_kwh)
-    t = i18n.get_t(db_reader.get_language())
-    return templates.TemplateResponse(request, "partials/charge_solar_kwh.html", {
-        "charge": charge,
-        "t": t,
-        # Not on a refusal: nothing was written, so the cost cell has nothing new to say and
-        # swapping it would suggest the number went in.
-        "cost_oob": charge.get("error") is None,
-    })
 
 
-@app.post("/api/charges/{charge_id}/free", response_class=HTMLResponse)
-async def set_charge_free(request: Request, charge_id: int):
-    """#120: toggle the FREE mark on a HOME charge (e.g. self-produced solar, or any free home
-    charge). The charge stays HOME — and on the Home side of the Home-vs-Public split — while its
-    cost is pinned to 0. HOME-only; the free-away case is the FREE location_type."""
-    form = await request.form()
-    free = str(form.get("is_free", "")).strip() in ("1", "on", "true")
-    charge = db_reader.set_charge_free(charge_id, free)
-    t = i18n.get_t(db_reader.get_language())
-    cost_title = t("cost_basis_ac") if charge.get("ac_energy_kwh") else t("cost_basis_dc")
-    return templates.TemplateResponse(request, "partials/charge_type_badge.html", {
-        "charge": charge,
-        "charge_types": db_reader.charge_types_localised(),
-        "currency": db_reader.get_currency(),   # the price box is labelled in the reader's money
-        "t": t,                   # the partial's #120 free toggle needs the translator
-        "cost_oob": True,         # free flips the cost to 0 → refresh the cost cell too
-        "cost_title": cost_title,
-        "badge_oob": False,
-    })
 
 
-def _charge_location_line(request: Request, charge: dict, t, **state):
-    """The 📍 line of a charge, named from what the charge holds once the route has written to it."""
-    db_reader.charge_places([charge])
-    return templates.TemplateResponse(request, "partials/charge_location.html", {"charge": charge, "t": t, **state})
 
 
-@app.post("/api/charges/{charge_id}/address", response_class=HTMLResponse)
-async def charge_look_up_address(request: Request, charge_id: int):
-    """🧭 on a charge's 📍 line: the address of its point is looked up now, whatever the switch in Address
-    lookup says and however old the charge; then the line is drawn again, saying why when none came."""
-    import asyncio
-    charge = db_reader.get_charge_location(charge_id)
-    if not charge:
-        return HTMLResponse("", status_code=404)
-    lookup = await asyncio.get_event_loop().run_in_executor(
-        None, place_lookup.look_up_now, [(charge["latitude"], charge["longitude"])])
-    t = i18n.get_t(db_reader.get_language())
-    return _charge_location_line(request, charge, t, lookup=lookup)
 
 
-@app.post("/api/charges/{charge_id}/locate", response_class=HTMLResponse)
-async def relocate_charge(request: Request, charge_id: int):
-    """Manual 📍 recalculation, on demand — unlike the automatic background sweep
-    (charger_locator.sweep_now, which silently picks the nearest name), this lets the
-    user re-run the lookup for one charge and, when there's more than one plausible
-    match, choose instead of Mate guessing (see find_station_candidates)."""
-    import asyncio
-    charge = db_reader.get_charge_location(charge_id)
-    t = i18n.get_t(db_reader.get_language())
-    if not charge or not charge.get("latitude") or not charge.get("longitude"):
-        return _charge_location_line(request, charge or {"id": charge_id}, t, error=True)
-    options, ok = await asyncio.get_event_loop().run_in_executor(
-        None, charger_locator.find_station_candidates, charge["latitude"], charge["longitude"])
-    if not ok:
-        return _charge_location_line(request, charge, t, error=True)
-    if not options:
-        # Nothing found — but this charge may already carry a name, from a source that has
-        # since dropped the station, or from a keyed source (Open Charge Map) whose key the
-        # user has since removed. Writing the empty answer here would not just blank the label:
-        # '' is the sweep's "resolved as nothing here" sentinel, so the name would never be
-        # looked up again. A button that quietly destroys what it was asked to refresh is worse
-        # than one that says it found nothing. On a charge with no name either, writing nothing
-        # simply leaves it to the ongoing sweep, exactly as if the button had never been pressed.
-        return _charge_location_line(request, charge, t, not_found=True)
-    if len(options) == 1:
-        name, url = options[0].get("name") or "", options[0].get("url")
-        db_reader.set_charge_location_name(charge_id, name, url)
-        charge["location_name"], charge["location_url"] = name, url
-        return _charge_location_line(request, charge, t)
-    return templates.TemplateResponse(request, "partials/charge_location_choices.html",
-                                      {"charge": charge, "options": options, "t": t})
 
 
-@app.post("/api/charges/{charge_id}/locate/confirm", response_class=HTMLResponse)
-async def confirm_charge_location(request: Request, charge_id: int):
-    """User's pick from the ambiguity popup (find_station_candidates found more than
-    one plausible station) — persists it exactly like the automatic sweep would."""
-    form = await request.form()
-    name = (form.get("name") or "").strip()
-    url = (form.get("url") or "").strip() or None
-    charge = db_reader.get_charge_location(charge_id)
-    if not charge:
-        return HTMLResponse("", status_code=404)
-    db_reader.set_charge_location_name(charge_id, name, url)
-    charge["location_name"], charge["location_url"] = name, url
-    t = i18n.get_t(db_reader.get_language())
-    return _charge_location_line(request, charge, t)
 
 
-@app.get("/api/charges/{charge_id}/locate/cancel", response_class=HTMLResponse)
-async def cancel_charge_location(request: Request, charge_id: int):
-    """Dismiss the ambiguity popup without changing anything already saved."""
-    charge = db_reader.get_charge_location(charge_id)
-    t = i18n.get_t(db_reader.get_language())
-    return _charge_location_line(request, charge or {"id": charge_id}, t)
 
 
-@app.post("/api/charges/{charge_id}/locate/manual", response_class=HTMLResponse)
-async def set_manual_charge_location(request: Request, charge_id: int):
-    """✏️ free-text station name — for a station OSM/OCM simply doesn't have (#193:
-    "Where to add stationname"). No coordinates/URL involved, just the label the
-    automatic lookup could never produce on its own. Persists through
-    set_charge_location_name exactly like a picked candidate would — location_name
-    IS NOT NULL either way, so the background sweep (_LOCATION_CANDIDATES_WHERE) never
-    revisits this charge. An empty submission changes nothing (closes the input with
-    whatever was already saved, same as clicking away).
-    #301: an Open Charge Map identifier in the field — a pasted OCM link, "OCM-280221", or
-    the bare number — is not a name: that exact POI is fetched by id and saved with its own
-    name and link, same as a pick from 🔄. Nothing is searched, so nothing can be guessed
-    wrong. Its coordinates are NOT written: a charge without them is how a hand-typed one is
-    recognised, and the station's position is not where the car was. When the fetch fails
-    nothing is written either — the id is not a label, and saving it as one would bury it."""
-    import asyncio
-    form = await request.form()
-    name = (form.get("name") or "").strip()[:200]
-    charge = db_reader.get_charge_location(charge_id)
-    if not charge:
-        return HTMLResponse("", status_code=404)
-    t = i18n.get_t(db_reader.get_language())
-    poi_id = charger_locator.parse_ocm_id(name)
-    if poi_id:
-        st, reason = await asyncio.get_event_loop().run_in_executor(
-            None, charger_locator.ocm_station_by_id, poi_id)
-        if reason:
-            return _charge_location_line(request, charge, t, ocm_error=reason)
-        db_reader.set_charge_location_name(charge_id, st["name"][:200], st["url"])
-        charge["location_name"], charge["location_url"] = st["name"][:200], st["url"]
-        return _charge_location_line(request, charge, t)
-    if name:
-        db_reader.set_charge_location_name(charge_id, name, None)
-        charge["location_name"], charge["location_url"] = name, None
-    return _charge_location_line(request, charge, t)
 
 
 def _wallbox_overlay(curve: dict, home: bool) -> list | None:
@@ -4217,63 +2279,10 @@ def _typed_charge_payload(form) -> tuple[dict | None, str | None]:
     }, None
 
 
-@app.post("/api/charges/manual", response_class=HTMLResponse)
-async def add_manual_charge_api(request: Request):
-    """Add a historical charge by hand (#87) — for sessions from before Mate was installed, so the
-    lifetime totals / monthly report are complete. Only date+energy are required; cost and AC/DC are
-    optional. No power curve (manual entries carry no telemetry); SoC and an end time can be given
-    through the CSV import or corrected afterwards on the charge itself (#188)."""
-    form = await request.form()
-    t = i18n.get_t(db_reader.get_language())
-    payload, error = _typed_charge_payload(form)
-    if error:
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t(error)}</span>', status_code=400)
-    db_reader.add_manual_charge(**payload)
-    return HTMLResponse(f'<span style="color:#22c55e">✓ {t("manual_charge_added")}</span>',
-                        headers={"HX-Trigger": "chargeAdded"})
 
 
-@app.post("/api/charges/{charge_id}/edit", response_class=HTMLResponse)
-async def edit_manual_charge_api(request: Request, charge_id: int):
-    """Correct a charge that was typed in — the times, the SoC, the energy, the cost (#188).
-
-    @adoewa entered his whole charging history from a spreadsheet and then found the only things he
-    could change were the note, the AC/DC tag and the cost; the start and end times and the SoC, which
-    the add form had never asked him for, were frozen. Restricted to typed-in rows: on a MEASURED
-    charge those numbers are readings, and a form over them would let a typo overwrite what the car
-    reported. db_reader enforces that too — this route is not the only gate."""
-    form = await request.form()
-    t = i18n.get_t(db_reader.get_language())
-    payload, error = _typed_charge_payload(form)
-    if error:
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t(error)}</span>', status_code=400)
-    if not db_reader.update_manual_charge(charge_id, **payload):
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t("charge_edit_not_manual")}</span>', status_code=400)
-    return HTMLResponse(f'<span style="color:#22c55e">✓ {t("charge_edit_saved")}</span>',
-                        headers={"HX-Trigger": "chargeAdded"})
 
 
-@app.post("/api/charges/{charge_id}/times", response_class=HTMLResponse)
-async def reconstructed_charge_times_api(request: Request, charge_id: int):
-    """Correct the start and end of a reconstructed charge (#501). Only the two times: its SoC and
-    energy are readings. The rules — inside the reconstructed span, end after start, a power a
-    charger can give — live in db_reader, which is the gate."""
-    form = await request.form()
-    t = i18n.get_t(db_reader.get_language())
-    from datetime import datetime
-    texts = []
-    for d, h in (("date", "time"), ("end_date", "end_time")):
-        text = f"{(form.get(d) or '').strip()}T{(form.get(h) or '').strip()}:00"
-        try:
-            datetime.fromisoformat(text)
-        except ValueError:
-            return HTMLResponse(f'<span style="color:#ef4444">✗ {t("manual_charge_bad_date")}</span>', status_code=400)
-        texts.append(db_reader.local_to_utc_iso(text))
-    error = db_reader.set_reconstructed_charge_times(charge_id, texts[0], texts[1])
-    if error:
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t(error)}</span>', status_code=400)
-    return HTMLResponse(f'<span style="color:#22c55e">✓ {t("charge_edit_saved")}</span>',
-                        headers={"HX-Trigger": "chargeAdded"})
 
 
 @app.get("/api/charges/import-template.csv")
@@ -4287,62 +2296,8 @@ async def charges_import_template():
     )
 
 
-@app.post("/api/charges/import", response_class=HTMLResponse)
-async def charges_import_api(request: Request):
-    """Bulk-import historical charges from the filled-in CSV (#111). Each clean line goes in through the
-    SAME path as a manual entry; each rejected line is reported with its reason — one typo never blocks
-    the whole file, and dirty data never reaches the DB."""
-    from html import escape as _esc
-    import charge_import
-    t = i18n.get_t(db_reader.get_language())
-    form = await request.form()
-    up = form.get("file")
-    if up is None or not hasattr(up, "read"):
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t("import_no_file")}</span>', status_code=400)
-    raw = await up.read()
-    if isinstance(raw, bytes):
-        raw = raw.decode("utf-8-sig", "replace")        # utf-8-sig drops the BOM Excel prepends
-    rows, errors = charge_import.parse_charge_csv(raw, tz=db_reader._local_tz())
-    # #237 — a line that matches a session already here FILLS IT IN (the odometer) instead of adding
-    # a second copy. Re-importing used to double the archive in silence; it now says which lines were
-    # new and which were completed, because "152 imported" reads identically in both worlds.
-    added = filled = 0
-    for r in rows:
-        outcome = db_reader.import_charge_row(r)
-        added += outcome == "added"
-        filled += outcome == "filled"
-    parts = []
-    if added:
-        parts.append(f'<span style="color:#22c55e">✓ {_esc(t("import_done").format(n=added))}</span>')
-    if filled:
-        parts.append(f'<span style="color:#22c55e">{" · " if added else "✓ "}'
-                     f'{_esc(t("import_filled").format(n=filled))}</span>')
-    if errors:
-        shown = "".join(f"<li>{_esc(e)}</li>" for e in errors[:50])
-        more = f'<li>… (+{len(errors) - 50})</li>' if len(errors) > 50 else ""
-        parts.append(f'<div style="color:#f59e0b;margin-top:6px">⚠ {_esc(t("import_skipped").format(n=len(errors)))}'
-                     f'<ul style="margin:4px 0 0 18px;list-style:disc;font-size:12px">{shown}{more}</ul></div>')
-    # Every line already present and carrying nothing new: not an error, and emphatically not
-    # "imported 152". Silence would be worse — the user would re-upload, and before #237 that is
-    # exactly how an archive doubled.
-    if rows and not added and not filled and not errors:
-        parts.append(f'<span style="color:#94a3b8">{_esc(t("import_all_known").format(n=len(rows)))}</span>')
-    if not rows and not errors:
-        parts.append(f'<span style="color:#94a3b8">{_esc(t("import_none"))}</span>')
-    return HTMLResponse("".join(parts),
-                        headers={"HX-Trigger": "chargeAdded"} if (added or filled) else {})
 
 
-@app.get("/api/charge/{charge_id}/power-chart", response_class=HTMLResponse)
-async def charge_power_chart(request: Request, charge_id: int):
-    """Lazy-loaded chart in bands for one charge session (expandable in the list): the power, the
-    SoC, the temperatures and the rest of the readings over time. When a wallbox is configured,
-    its delivered AC power is drawn beside the car's DC power."""
-    curve = db_reader.get_charge_power_curve(charge_id)
-    home = db_reader.is_home_charge(charge_id)
-    wb_power = _wallbox_overlay(curve, home)
-    return templates.TemplateResponse(request, "partials/charge_power_chart.html", _ctx(
-        cid=charge_id, wb_power=wb_power, facts=_charge_facts(curve), **curve))
 
 
 def _charge_facts(curve: dict) -> dict:
@@ -4363,194 +2318,26 @@ def _charge_facts(curve: dict) -> dict:
             "avg_kw": kw_secs / secs if secs > 0 else None}
 
 
-@app.post("/api/settings/prices", response_class=HTMLResponse)
-async def save_prices(request: Request):
-    form = await request.form()
-    for key in ["price_home_kwh", "price_ac_kwh", "price_fast_kwh", "price_hpc_kwh"]:
-        val = form.get(key)
-        if val:
-            try:
-                db_reader.update_charge_price(key, float(val))
-            except ValueError:
-                pass
-    # If a profile is active, keep the indicator and sync the new prices into its snapshot
-    # so that reloading the profile later restores the updated values.
-    active_id = db_reader.get_setting("wallbox_active_profile", "")
-    if active_id:
-        profiles = _get_wallbox_profiles()
-        updated = False
-        for p in profiles:
-            if p["id"] == active_id:
-                for price_key in ("price_home_kwh", "price_ac_kwh", "price_fast_kwh", "price_hpc_kwh"):
-                    val = form.get(price_key)
-                    if val:
-                        try:
-                            p[price_key] = float(val)
-                            updated = True
-                        except ValueError:
-                            pass
-                break
-        if updated:
-            _set_wallbox_profiles(profiles)
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("costs_saved")}</span>')
 
 
-@app.post("/api/costs/mode", response_class=HTMLResponse)
-async def save_cost_mode(request: Request):
-    """Save the pricing mode PER CHARGE TYPE (#106) — one `cost_mode_<TYPE>` select each.
-    A legacy single `cost_mode` field (older clients / tests) still works and applies to
-    every type. Bands/method untouched."""
-    form = await request.form()
-    legacy = form.get("cost_mode")
-    if legacy:
-        modes = {t: legacy for t in db_reader._TOU_TYPES}
-    else:
-        cfg = db_reader.get_cost_config()
-        modes = {t: form.get(f"cost_mode_{t}") or cfg["modes"].get(t, "flat")
-                 for t in db_reader._TOU_TYPES}
-    db_reader.save_cost_modes(modes)
-    return HTMLResponse("")
 
 
-@app.post("/api/costs/tou", response_class=HTMLResponse)
-async def save_cost_tou(request: Request):
-    """Save the calc method + the user's time bands (JSON from the band editor)."""
-    form = await request.form()
-    try:
-        bands = json.loads(form.get("bands_json", "[]") or "[]")
-    except (ValueError, TypeError):
-        bands = []
-    cfg = db_reader.get_cost_config()
-    db_reader.save_cost_config(cfg["mode"], form.get("tou_method", "split"), bands)
-    # NOTE: recomputing existing charge costs from the bands is the next step.
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("costs_saved")}</span>')
 
 
-@app.get("/api/costs/dynamic-entities", response_class=HTMLResponse)
-async def dynamic_price_entities(request: Request, ctype: str = ""):
-    """Lazy-loaded picker for the dynamic-pricing sensor: candidate HA entities (price
-    keyword or a per-kWh currency unit), pre-selected with the saved choice if any.
-    `ctype` (#106) scopes the picker to ONE charge type (its own sensor, falling back to
-    the legacy single one); without it, the legacy global picker is rendered."""
-    entities = ha_client.list_price_entities()
-    selected = (db_reader.get_dynamic_price_entity_for(ctype) if ctype
-                else db_reader.get_dynamic_price_entity())
-    return templates.TemplateResponse(request, "partials/dynamic_price_entities.html", _ctx(
-        entities=entities, selected=selected, ctype=ctype,
-    ))
 
 
-@app.get("/api/costs/custom-kwh-entities", response_class=HTMLResponse)
-async def custom_kwh_entities(request: Request, ctype: str = "HOME"):
-    """Lazy-loaded picker for the billed-kWh sensor (beta #13): HA entities that measure ENERGY.
-    Filtered by unit rather than by name — a helper someone writes themselves is called whatever
-    they called it, so a keyword list would hide exactly the entity this mode exists for."""
-    entities = ha_client.entities_for_role(
-        "energy", ha_client.list_entities(only_wallbox=False),
-        selected_eid=db_reader.get_custom_kwh_entity_for(ctype))
-    return templates.TemplateResponse(request, "partials/custom_kwh_entities.html", _ctx(
-        entities=entities, selected=db_reader.get_custom_kwh_entity_for(ctype), ctype=ctype,
-    ))
 
 
-@app.post("/api/costs/custom-kwh", response_class=HTMLResponse)
-async def save_cost_custom_kwh(request: Request):
-    """Save the chosen billed-kWh sensor for one charge type (beta #13)."""
-    form = await request.form()
-    db_reader.save_custom_kwh_entity_for((form.get("ctype") or "HOME").strip(),
-                                         form.get("custom_kwh_entity", ""))
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("costs_saved")}</span>')
 
 
-@app.post("/api/costs/dynamic", response_class=HTMLResponse)
-async def save_cost_dynamic(request: Request):
-    """Save the chosen dynamic-price sensor entity — per charge type when `ctype` is posted
-    (#106), else the legacy single entity."""
-    form = await request.form()
-    ctype = (form.get("ctype") or "").strip()
-    if ctype:
-        db_reader.save_dynamic_price_entity_for(ctype, form.get("dynamic_price_entity", ""))
-    else:
-        db_reader.save_dynamic_price_entity(form.get("dynamic_price_entity", ""))
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("costs_saved")}</span>')
 
 
-@app.post("/api/settings/cloud-import", response_class=HTMLResponse)
-async def save_cloud_import(request: Request):
-    from cloud_import_policy import FROM_KEY, KEY, past_months
-    form = await request.form()
-    db_reader.set_setting(KEY, "1" if form.get("cloud_import_trips") == "1" else "0")
-    # Only a month the card offers, or "" for the current month only. Absent when the card had no
-    # earlier month to offer (September 2026 itself): the setting is then left as it is.
-    chosen = form.get("cloud_import_from")
-    offered = {f"{y:04d}-{m:02d}" for y, m in past_months(db_reader.today_local())}
-    if chosen == "" or chosen in offered:
-        db_reader.set_setting(FROM_KEY, chosen)
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e">{t("cloud_import_saved")}</span>')
 
 
-@app.post("/api/settings/abrp", response_class=HTMLResponse)
-async def save_abrp(request: Request):
-    """Enable/disable ABRP live telemetry and store the user's personal token."""
-    form = await request.form()
-    db_reader.set_setting("abrp_enabled", "1" if form.get("abrp_enabled") in ("1", "on", "true") else "0")
-    tok = (form.get("abrp_token") or "").strip()
-    vin = ((form.get("vin") or "") if isinstance(form.get("vin"), str) else "").strip()
-    if tok:  # masked field: only overwrite on a non-empty submit (keep existing otherwise)
-        # ABRP is one token per VEHICLE on ABRP's side too, so with two cars each wants its own
-        # (#186): one token for both fed a single ABRP vehicle two cars' positions and SoCs.
-        if vin:
-            if not any(v.get("vin") == vin for v in db_reader.get_vehicles()):
-                return HTMLResponse("unknown vin", status_code=422)
-            db_reader.set_secret(f"abrp_token_{vin.lower()}", tok)
-        else:
-            db_reader.set_secret("abrp_token", tok)
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("abrp_saved")}</span>')
 
 
-@app.post("/api/settings/geocoder", response_class=HTMLResponse)
-async def save_geocoder(request: Request):
-    """Store the geocoding provider and its optional API key, used for better address/house-number
-    coverage on the Navigation page and for where trips start and end and charges happen, and the switch
-    for the latter (place_lookup). Empty = keyless Photon/Nominatim."""
-    form = await request.form()
-    if "geocoder_provider" in form:
-        db_reader.set_setting("geocoder_provider", (form.get("geocoder_provider") or "").strip())
-    if "place_lookup_present" in form:      # the marker, not the box: unticked, it submits nothing, like a form without it
-        db_reader.set_setting("place_lookup", "1" if form.get("place_lookup") else "0")
-    gkey = (form.get("geocoder_key") or "").strip()
-    if gkey:  # masked field: only overwrite on a non-empty submit
-        db_reader.set_secret("geocoder_key", gkey)
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("geocoder_saved")}</span>')
 
 
-@app.post("/api/settings/charger-locator", response_class=HTMLResponse)
-async def save_charger_locator(request: Request):
-    """Toggle the 📍 station labels. Turning it ON kicks an immediate background backfill
-    of the unlabelled public charges (history included); the Navigation page search is
-    user-triggered and independent of this toggle."""
-    import asyncio
-    form = await request.form()
-    on = "1" if form.get("charger_locator") else "0"
-    db_reader.set_setting("charger_locator", on)
-    okey = (form.get("charger_locator_ocm_key") or "").strip()
-    if okey:
-        db_reader.set_secret("ocm_key", okey)
-    tkey = (form.get("charger_locator_tomtom_key") or "").strip()
-    if tkey:
-        db_reader.set_secret("tomtom_key", tkey)
-    t = i18n.get_t(db_reader.get_language())
-    if on == "1" and db_reader.has_location_lookup_candidates():
-        asyncio.get_event_loop().run_in_executor(None, charger_locator.sweep_now)
-        return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("charger_locator_started")}</span>')
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("charger_locator_saved")}</span>')
 
 
 def _key_test_html(label: str, ok: bool, reason: "str | None", t) -> str:
@@ -4560,116 +2347,16 @@ def _key_test_html(label: str, ok: bool, reason: "str | None", t) -> str:
     return f'<span style="color:#ef4444;font-size:13px">🔴 {label}: {msg}</span>'
 
 
-@app.post("/api/settings/charger-locator/test", response_class=HTMLResponse)
-async def test_charger_locator_keys(request: Request):
-    """Verify the OCM/TomTom keys currently in the form actually work, BEFORE saving —
-    same empty-submit-means-saved-value convention as the MQTT password test (#91):
-    the fields are masked (type=password), so an empty submit falls back to the
-    already-saved secret rather than testing an empty string."""
-    import asyncio
-    form = await request.form()
-    okey = (form.get("charger_locator_ocm_key") or "").strip() or db_reader.get_secret("ocm_key", "")
-    tkey = (form.get("charger_locator_tomtom_key") or "").strip() or db_reader.get_secret("tomtom_key", "")
-    t = i18n.get_t(db_reader.get_language())
-    if not okey and not tkey:
-        return HTMLResponse(f'<span style="color:#94a3b8;font-size:13px">{t("charger_locator_test_none")}</span>')
-    loop = asyncio.get_event_loop()
-    parts = []
-    if okey:
-        ok, reason = await loop.run_in_executor(None, charger_locator.test_ocm_key, okey)
-        parts.append(_key_test_html("Open Charge Map", ok, reason, t))
-    if tkey:
-        ok, reason = await loop.run_in_executor(None, charger_locator.test_tomtom_key, tkey)
-        parts.append(_key_test_html("TomTom", ok, reason, t))
-    return HTMLResponse("<br>".join(parts))
 
 
-@app.post("/api/settings/charger-locator/backfill", response_class=HTMLResponse)
-async def backfill_charger_links(request: Request):
-    """One-time recovery of the 🔗 link on charges labelled BEFORE location_url
-    existed (or resolved from a link-less source alone, e.g. PUN) — never touches the
-    already-saved name. Runs in the background (can take a while, one Overpass call
-    per charge); charger_locator.backfill_urls_now is single-flight, so clicking again
-    while one is running is a safe no-op.
-
-    A run handles at most _BACKFILL_LIMIT charges — Overpass is free and shared, and
-    emptying a long backlog in one burst is how an IP earns a temporary block. So the
-    count is shown: "50/137" tells the user this took a bite, not the whole thing, and
-    that pressing again is the way to continue."""
-    import asyncio
-    t = i18n.get_t(db_reader.get_language())
-    pending = len(db_reader.get_labelled_charges_missing_url(10000))
-    if not pending:
-        return HTMLResponse(f'<span style="color:#94a3b8;font-size:13px">{t("charger_locator_backfill_none")}</span>')
-    asyncio.get_event_loop().run_in_executor(None, charger_locator.backfill_urls_now)
-    batch = min(pending, charger_locator._BACKFILL_LIMIT)
-    tail = f" — {batch}/{pending}" if pending > batch else ""
-    return HTMLResponse(
-        f'<span style="color:#22c55e;font-size:13px">{t("charger_locator_backfill_started")}{tail}</span>')
 
 
-@app.post("/api/settings/charger-locator/map-threshold", response_class=HTMLResponse)
-async def save_map_station_threshold(request: Request):
-    """Minimum charges at the same GPS spot before it earns a marker among the Map's
-    Charging stations (get_charging_stations' min_sessions). Default 1 — every station,
-    including the one-off charger on a trip, which is the very thing this layer is for.
-    Raising it is for the opposite taste: thinning a crowded map down to the spots the
-    driver actually returns to."""
-    form = await request.form()
-    try:
-        n = max(1, min(10, int(form.get("map_station_min_sessions") or 1)))
-    except (TypeError, ValueError):
-        n = 1
-    db_reader.set_setting("map_station_min_sessions", str(n))
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("map_station_threshold_saved")}</span>')
 
 
-@app.post("/api/settings/map-station-count")
-async def save_map_station_count(request: Request):
-    """How many station markers the Map draws (get_charging_stations' top_n); 0 = all of them.
-    Set from the box on the map's own legend row, but a POST like its twin above — a GET that
-    writes a stored preference is re-applied by every bookmark, Back button and link prefetch
-    that touches the URL, and on a shared install one person's link would change everyone's map.
-    Redirects back to the map (POST-Redirect-GET) so the new marker set is simply what the page
-    renders next. Clamped: the box is the only way in, but a hand-typed number shouldn't be
-    stored verbatim any more than the threshold's 1–10 is."""
-    form = await request.form()
-    try:
-        n = max(0, min(999, int(form.get("top_n") or 0)))
-    except (TypeError, ValueError):
-        n = 15
-    db_reader.set_setting("map_station_top_n", str(n))
-    return RedirectResponse(request.headers.get("x-ingress-path", "") + "/map", status_code=303)
 
 
-@app.post("/api/settings/map-trip-count")
-async def save_map_trip_count(request: Request):
-    """How many trip routes the Map draws (get_all_track's max_trips, the N most recently
-    STARTED trips); 0 = every trip. Same box-on-the-map / POST-Redirect-GET convention as
-    save_map_station_count above, and the same reason: a GET that writes a stored preference
-    would be re-applied by a bookmark, Back, or link prefetch."""
-    form = await request.form()
-    try:
-        n = max(0, min(9999, int(form.get("trips") or 0)))
-    except (TypeError, ValueError):
-        n = 0
-    db_reader.set_setting("map_trips_shown", str(n))
-    return RedirectResponse(request.headers.get("x-ingress-path", "") + "/map", status_code=303)
 
 
-@app.post("/api/settings/retention", response_class=HTMLResponse)
-async def save_retention(request: Request):
-    """Save GPS-sample retention (positions_retention_days; 0 = keep forever). The poller
-    prunes old non-charging samples daily; trips and charge curves are always kept."""
-    form = await request.form()
-    try:
-        days = max(0, int(form.get("positions_retention_days") or 0))
-    except (TypeError, ValueError):
-        days = 0
-    db_reader.set_setting("positions_retention_days", str(days))
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("retention_saved")}</span>')
 
 
 def _csv_response(rows: list, filename: str) -> Response:
@@ -4772,87 +2459,10 @@ async def export_database():
         headers={"Content-Disposition": "attachment; filename=leapmotor_mate.db.gz"})
 
 
-@app.post("/api/import/database", response_class=HTMLResponse)
-async def import_database(request: Request):
-    """Restore a `leapmotor_mate.db` downloaded from Export → replace the current DB with it (losing
-    ZERO data) while keeping the login you just entered, then restart so the app reopens the restored
-    data + runs migrations. This is how you carry ALL your data across a reinstall (e.g. moving an old
-    BetaTester install onto the numbered add-on) without losing a single row — and normal disaster
-    recovery for everyone."""
-    t = i18n.get_t(db_reader.get_language())
-    form = await request.form()
-    up = form.get("file")
-    if up is None or not hasattr(up, "read"):
-        return HTMLResponse("<div class='text-sm text-red-400'>⚠️ " + t("restore_db_nofile") + "</div>",
-                            status_code=400)
-    blob = await up.read()
-    from html import escape as _esc   # the text of an exception can quote the uploaded file
-    try:
-        res = db_reader.restore_database(blob)
-    except ValueError as e:
-        return HTMLResponse("<div class='text-sm text-red-400'>⚠️ " + _esc(str(e)) + "</div>", status_code=400)
-    except Exception as e:  # noqa: BLE001
-        return HTMLResponse("<div class='text-sm text-red-400'>⚠️ " + _esc(str(e)) + "</div>", status_code=500)
-    _restart_container()   # exit 42 → run.sh relaunches poller + web → both reopen the restored DB
-    n = res["counts"]
-    return HTMLResponse(
-        "<div class='text-sm text-emerald-400'>✓ " + t("restore_db_ok") + "</div>"
-        "<div class='text-xs text-slate-400 mt-1'>"
-        + f"{n['raw_signals_log']} · {n['trips']} " + t("trips_title").lower()
-        + f" · {n['charges']} " + t("charges_title").lower()
-        + f" · {n['positions']} pos</div>"
-        "<script>setTimeout(function(){location.reload();}, 20000);</script>")
 
 
-@app.post("/api/settings/mqtt", response_class=HTMLResponse)
-async def save_mqtt(request: Request):
-    """Save the MQTT bridge config (broker + options). Opt-in via the enable flag."""
-    form = await request.form()
-    def flag(name): return "1" if form.get(name) in ("1", "on", "true") else "0"
-    db_reader.set_setting("mqtt_enabled", flag("mqtt_enabled"))
-    db_reader.set_setting("mqtt_discovery", flag("mqtt_discovery"))
-    db_reader.set_setting("mqtt_tls", flag("mqtt_tls"))
-    db_reader.set_setting("mqtt_tls_insecure", flag("mqtt_tls_insecure"))
-    for key in ("mqtt_broker", "mqtt_port", "mqtt_user", "mqtt_pass", "mqtt_prefix"):
-        if key in form:
-            val = (form.get(key) or "").strip()
-            if key == "mqtt_pass":
-                if val:  # masked field: keep the existing password on an empty submit
-                    db_reader.set_secret(key, val)
-            else:
-                db_reader.set_setting(key, val)
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">{t("mqtt_saved")}</span>')
 
 
-@app.post("/api/settings/mqtt/test", response_class=HTMLResponse)
-async def test_mqtt(request: Request):
-    """Try to connect to the broker with the values currently in the form (before
-    saving), so the user can verify host/port/credentials/TLS first.
-
-    The password field is masked — it renders as •••••••• and never carries the real
-    value — so an EMPTY submit means "use the saved password", the same convention as
-    Save (set_secret only on a non-empty value) and the status dot. Without this
-    fallback, clicking Test without retyping the password would test with NO password
-    and report "Not authorised", even though the running bridge (which uses the saved
-    password) stays green — the exact mismatch reported in issue #91."""
-    form = await request.form()
-    mqtt_pass = (form.get("mqtt_pass") or "").strip() or db_reader.get_secret("mqtt_pass", "") or None
-    import asyncio
-    ok, reason = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: mqtt_check.check_connection(
-            form.get("mqtt_broker", ""),
-            form.get("mqtt_port", "1883"),
-            form.get("mqtt_user") or None,
-            mqtt_pass,
-            form.get("mqtt_tls") in ("1", "on", "true"),
-            form.get("mqtt_tls_insecure") in ("1", "on", "true"),
-        ))
-    t = i18n.get_t(db_reader.get_language())
-    if ok:
-        return HTMLResponse(f'<span style="color:#22c55e;font-size:13px">🟢 {t("mqtt_connected")}</span>')
-    from html import escape as _esc   # the reason can be the broker's or the resolver's own words
-    return HTMLResponse(f'<span style="color:#ef4444;font-size:13px">🔴 {t("mqtt_failed")}: {_esc(str(reason))}</span>')
 
 
 # Every collapsible card on the Settings accordion. Used both to build the initial
@@ -4876,107 +2486,12 @@ def _card_open(key: str, default: bool) -> bool:
     return saved == "1" if saved in ("0", "1") else default
 
 
-@app.post("/api/settings/ui-state")
-async def save_ui_state(request: Request):
-    """Persist a settings card's open/collapsed state (chevron). Fire-and-forget from
-    the page; saved to the DB so it's shared across devices, not just this browser."""
-    form = await request.form()
-    key = (form.get("key") or "").strip()
-    if key in _UI_CARD_KEYS:
-        # "Seen" ack: any click inside a NEW-badged section clears its badge for good.
-        if form.get("seen") in ("1", "on", "true"):
-            db_reader.set_setting(f"card_seen_{key}", "1")
-        # The chevron's open/collapsed state (sent on every toggle).
-        if form.get("open") is not None:
-            db_reader.set_setting(f"ui_{key}_open",
-                                  "1" if form.get("open") in ("1", "on", "true") else "0")
-    return Response(status_code=204)
 
 
-@app.post("/api/settings/pin")
-async def set_operation_pin(request: Request):
-    """Change the car's operation PIN without unlinking the account (discussion #225, @alextchao).
-
-    Until now this lived in exactly two places: the setup wizard wrote it, and Logout cleared it. So
-    changing four digits on the car meant signing out of the Leapmotor account and walking the whole
-    wizard again — no data was lost (history is keyed by VIN) but nothing about that is obvious to
-    someone who just wants to retype a PIN.
-
-    Typed twice, like the access password (#214 @rop12770): a PIN stored with a typo fails at the
-    car, hours later, with an error that says nothing about which digit was wrong.
-
-    The PIN is set on the car, so it is always one car's: the form names the car, the one the
-    Vehicle card shows unless a second car is picked. Both processes read a car's PIN at each
-    command; the web command session is dropped here too."""
-    form = await request.form()
-    pin = ((form.get("pin") or "") if isinstance(form.get("pin"), str) else "").strip()
-    pin2 = ((form.get("pin2") or "") if isinstance(form.get("pin2"), str) else "").strip()
-    vin = ((form.get("vin") or "") if isinstance(form.get("vin"), str) else "").strip()
-    if not pin:
-        return Response("empty", status_code=422)
-    if pin2 != pin:
-        return Response("mismatch", status_code=422)
-    # Two Leapmotors on one account can want different four digits (#186, @cookingeek). A missing or
-    # unknown VIN is refused rather than guessed, so a stale form cannot store a PIN on the wrong car.
-    if not any(v.get("vin") == vin for v in db_reader.get_vehicles()):
-        return Response("unknown vin", status_code=422)
-    db_reader.set_operate_pin(pin, vin)
-    # Giving a car its PIN is somebody looking at that car, so it answers the "never set up" strip
-    # too. It matters for a car whose model default happens to be right: there is nothing to change
-    # in the capacity box, and without this the strip could not be cleared at all except by walking
-    # the wizard again (@cookingeek set a separate PIN and kept the strip).
-    db_reader.mark_vehicle_configured(vin)
-    command_client._session._reset()
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/account/logout")
-async def account_logout(request: Request):
-    """Sign out of the Leapmotor account so a different one can be linked, WITHOUT touching
-    any data: trips, charges, positions and the shared app certificate are all left intact.
-    Only the stored login is cleared and the setup wizard re-opened. The poller notices the
-    credential change and restarts itself to re-authenticate as the new account (run.sh →
-    container restart); history is keyed by VIN, so the same car's records carry over."""
-    db_reader.set_setting("leapmotor_user", "")
-    db_reader.set_secret("leapmotor_pass", "")
-    for v in db_reader.get_vehicles():
-        db_reader.set_operate_pin("", v.get("vin") or "")
-    db_reader.set_secret("leapmotor_pin", "")    # one still waiting for its car
-    db_reader.set_setting("setup_complete", "0")
-    command_client._session._reset()          # drop the web command session too
-    resp = Response(status_code=204)
-    resp.headers["HX-Redirect"] = request.headers.get("x-ingress-path", "") + "/setup"
-    return resp
 
 
-@app.post("/api/account/factory-reset")
-async def account_factory_reset(request: Request):
-    """Full, IRREVERSIBLE wipe (Settings → Delete account / Factory reset). Erases ALL local data —
-    account, trips, charges, positions and every setting (MQTT / wallbox / prices / HA included) —
-    and reopens the setup wizard as a brand-new install. Unlike Logout (which keeps history by VIN),
-    this keeps nothing except the app-level TLS cert on disk, so the re-onboard still needs only the
-    login. Type-to-confirm guarded. The destructive table wipe is done by the POLLER at startup
-    (sole DB writer there → no race); here we set the marker, open the setup gate so the redirect
-    below isn't bounced during the ~2s relaunch window, drop the cached car image, and relaunch the
-    whole app (web exits 42 → run.sh restarts poller + web; the poller wipes on its next startup)."""
-    form = await request.form()
-    if (form.get("confirm") or "").strip().upper() != "RESET":
-        return Response(status_code=400)
-    db_reader.set_setting("factory_reset_pending", "1")
-    db_reader.set_setting("setup_complete", "0")        # gate open immediately; poller wipes the rest
-    command_client._session._reset()
-    # Drop the cached car-picture artifacts (on disk, not in the DB) so the next account starts clean.
-    for p in (_car_picture_pkg_path(), _car_picture_cache_path()):
-        try:
-            os.remove(p)
-        except OSError:
-            pass
-    _car_image_memo.clear()
-    car_image.clear_cache()
-    _restart_container()        # exit 42 → run.sh relaunches poller + web; poller wipes on startup
-    resp = Response(status_code=204)
-    resp.headers["HX-Redirect"] = request.headers.get("x-ingress-path", "") + "/setup"
-    return resp
 
 
 def _status_dot(color: str, label: str) -> HTMLResponse:
@@ -4987,233 +2502,38 @@ def _status_dot(color: str, label: str) -> HTMLResponse:
         f'<span class="w-2 h-2 rounded-full bg-{color}-400"></span>{label}</span>')
 
 
-@app.get("/api/settings/abrp/status", response_class=HTMLResponse)
-async def abrp_status(request: Request):
-    """At-a-glance ABRP state for the collapsed summary. ABRP is fire-and-forget
-    telemetry (no live connection to test), so this reflects config state."""
-    t = i18n.get_t(db_reader.get_language())
-    if db_reader.get_setting("abrp_enabled", "0") != "1":
-        return _status_dot("slate", t("status_off"))
-    if not db_reader.abrp_token_in_use():
-        return _status_dot("amber", t("status_unconfigured"))
-    return _status_dot("emerald", t("status_active"))
 
 
-@app.get("/api/settings/mqtt/status", response_class=HTMLResponse)
-async def mqtt_status(request: Request):
-    """Live MQTT broker state for the collapsed summary — grey when off, amber when
-    enabled but unconfigured, green/red from a bounded connect (like the Wallbox dot)."""
-    t = i18n.get_t(db_reader.get_language())
-    if db_reader.get_setting("mqtt_enabled", "0") != "1":
-        return _status_dot("slate", t("status_off"))
-    broker = db_reader.get_setting("mqtt_broker", "")
-    if not broker:
-        return _status_dot("amber", t("status_unconfigured"))
-    import asyncio
-    ok, _reason = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: mqtt_check.check_connection(
-            broker,
-            db_reader.get_setting("mqtt_port", "1883"),
-            db_reader.get_setting("mqtt_user", "") or None,
-            db_reader.get_secret("mqtt_pass", "") or None,
-            db_reader.get_setting("mqtt_tls", "0") == "1",
-            db_reader.get_setting("mqtt_tls_insecure", "0") == "1",
-        ))
-    return _status_dot("emerald", t("ha_status_ok")) if ok else _status_dot("red", t("ha_status_ko"))
 
 
-@app.post("/api/settings/language")
-async def set_language(request: Request):
-    """Change the UI language after setup. Saved to the DB, then the page is reloaded
-    (HX-Refresh) so every server-rendered string switches to the new language."""
-    form = await request.form()
-    lang = form.get("language", "en")
-    db_reader.set_setting("language", lang if lang in ("en", "zh-CN", "it", "fr", "de", "pl", "pt-PT", "nl", "es", "cs", "hr") else "en")
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/settings/currency")
-async def set_currency(request: Request):
-    """Change the currency used to format every monetary amount. Reloads the page
-    (HX-Refresh) so all server-rendered costs re-render with the new symbol."""
-    form = await request.form()
-    db_reader.set_currency(form.get("currency", "EUR"))
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/settings/units")
-async def set_units(request: Request):
-    """Change the measurement system (metric / imperial UK / imperial US). Display-only — the DB
-    stays metric — so a page reload (HX-Refresh) re-renders every km/°C/bar in the chosen units."""
-    form = await request.form()
-    sys = form.get("unit_system", "metric")
-    db_reader.set_setting("unit_system", sys if sys in units.UNIT_SYSTEMS else "metric")
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/settings/timezone")
-async def set_timezone(request: Request):
-    """Change the timezone every date/time is displayed in (trips, charges, reports) and that ToU
-    charges are priced by from here on. '' = Auto (container/system tz). Display-only — the DB stays
-    UTC — so a page reload (HX-Refresh) re-renders every timestamp in the chosen zone (#145)."""
-    form = await request.form()
-    db_reader.set_timezone(form.get("timezone", ""))
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/select-vehicle")
-async def select_vehicle(request: Request):
-    """Switch which car the whole interface is showing.
-
-    Every scoped read resolves through `_current_vehicle_id()`, so ONE setting moves the trips, the
-    charges, the map, the statistics, the model badge and the ability-gated buttons together —
-    which is why this reloads the page rather than swapping a panel. A VIN we do not have is
-    refused (204 with no refresh) instead of blanking the interface.
-    """
-    form = await request.form()
-    if not db_reader.set_active_vehicle(str(form.get("vin", "") or "")):
-        return Response(status_code=204)
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/settings/password")
-async def set_ui_password(request: Request):
-    """Turn the login on (or change the password) from the page instead of a compose file.
-
-    Reachable without a session ONLY while none is set — that is the first-run window, and the
-    middleware already enforces it: once a password exists this route sits behind the same auth
-    gate as everything else. On success the caller is handed a session immediately, so switching
-    protection on doesn't bounce the person who just did it to a login screen."""
-    form = await request.form()
-    if auth.env_password_wins():
-        return Response("set in the environment", status_code=409)   # don't pretend otherwise
-    pw = form.get("password") or ""
-    # Typed twice, and the two must match (#214 @rop12770). With one box a typo is hashed in
-    # silence and the machine you set it on keeps working — the browser saved what you actually
-    # typed — so the mistake only surfaces on the NEXT device, when there is no longer any way to
-    # know what you pressed. Required rather than optional: both forms send it, and a password
-    # nobody typed twice is exactly the one that locks its owner out. Enforced here and not only in
-    # the browser — the form's `required`/`minlength` are a convenience, not a guarantee.
-    if (form.get("password2") or "") != pw:
-        return Response("mismatch", status_code=422)
-    if not auth.set_password(pw):
-        return Response("too short", status_code=422)
-    resp = Response(status_code=204, headers={"HX-Refresh": "true"})
-    resp.set_cookie(auth.COOKIE, auth.make_token(), max_age=auth.TTL,
-                    httponly=True, samesite="strict", path="/")
-    return resp
 
 
-@app.post("/api/settings/dismiss-auth-warning")
-async def dismiss_auth_warning(request: Request):
-    """Hide the "no password" banner for good. Someone who binds Mate to loopback, or fronts it
-    with their own auth, is not wrong — nagging them forever would just teach everyone to ignore
-    banners. The Settings card still shows the state."""
-    db_reader.set_setting("auth_warning_dismissed", "1")
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
-@app.post("/api/settings/dismiss-desktop-notice")
-async def dismiss_desktop_notice(request: Request):
-    """Hide the "records only while open" notice once the user has taken it in.
-
-    No page refresh, unlike the password banner: that one changes what the app IS (protected or
-    not), while this only states how it already behaves. Reloading the whole page to remove a
-    strip the browser has already dropped would be a visible stutter for nothing."""
-    db_reader.set_setting("desktop_notice_dismissed", "1")
-    # 200, not 204: htmx performs NO swap on a 204 by design, so hx-swap="delete" never ran and the
-    # strip sat there until the next page load. Measured in a browser — the POST went out, answered
-    # 204, and the bar stayed. An empty 200 lets the delete happen, which is what the paragraph
-    # above wanted: the element goes, the page does not reload.
-    return Response(status_code=200)
 
 
-@app.post("/api/settings/dismiss-beta-notice")
-async def dismiss_beta_notice(request: Request):
-    """Hide the BetaTester banner once the tester has read it.
-
-    On a phone it sat above the open menu and hid its top entries (@ebagnoli, beta #13) — a warning
-    standing between someone and the navigation. Lowering it was the fix; letting it be closed is
-    what stops it being in the way at all. Nothing is lost by closing it: the BETA badge next to the
-    version says which build this is for as long as the install lives, which is the part a tester
-    running two instances side by side actually needs."""
-    db_reader.set_setting("beta_notice_dismissed", "1")
-    return Response(status_code=200)   # 200, not 204 — see dismiss_desktop_notice
 
 
-@app.post("/api/settings/desktop-autostart", response_class=HTMLResponse)
-async def save_desktop_autostart(request: Request):
-    """Record whether the desktop app should start when the user logs in.
-
-    Mate records the answer and does nothing with it. Registering a program to run at login is
-    the shell's business and nobody else's: it is a LaunchAgent on macOS and a registry entry on
-    Windows, and neither belongs in code that also runs inside Home Assistant. The shell reads
-    this setting back — on every launch, and while the app is open — so the same switch drives
-    both platforms and changing how registration works never means releasing Mate.
-
-    Why it is worth having at all: the app records only while it is open, and a car does its
-    charging overnight. Someone who has to remember to launch Mate will miss exactly the data
-    they installed it for."""
-    form = await request.form()
-    on = str(form.get("desktop_autostart", "")).strip() in ("1", "on", "true")
-    db_reader.set_setting("desktop_autostart", "1" if on else "0")
-    t = i18n.get_t(db_reader.get_language())
-    msg = t("desktop_autostart_on") if on else t("desktop_autostart_off")
-    colour = "#22c55e" if on else "#94a3b8"
-    return HTMLResponse(f'<span style="color:{colour};font-size:13px">{msg}</span>')
 
 
-@app.post("/api/settings/desktop-remove", response_class=HTMLResponse)
-async def desktop_remove_everything(request: Request):
-    """Ask the desktop app to remove itself and everything it keeps — macOS only.
-
-    Mate does not delete anything here. It exits with code 43, and the shell around it does the
-    work: that code is the sibling of the 42 Mate already uses to ask for a restart, and the same
-    reasoning applies — where the data lives and how an app is removed is the shell's business,
-    not the business of code that also runs inside Home Assistant and Docker.
-
-    Why it exists at all: macOS has no uninstaller. An app is dragged to the Bin, and the Bin has
-    never heard of Application Support — which is why a Mac accumulates folders belonging to
-    programs it no longer has. The only place left to offer "take it all away" is inside the app,
-    as its last act. Windows needs none of this: its uninstaller is in Settings ▸ Apps and already
-    removes the data, so offering a second route from inside the app would just be confusing.
-
-    Refused anywhere else — no shell means nothing to ask, and Home Assistant and Docker manage
-    their own storage."""
-    if not os.environ.get("MATE_DESKTOP_VERSION"):
-        return HTMLResponse('<span class="text-slate-400 text-xs">—</span>', status_code=400)
-    if os.environ.get("MATE_DESKTOP_PLATFORM", "") != "macOS":
-        return HTMLResponse('<span class="text-slate-400 text-xs">—</span>', status_code=400)
-    t = i18n.get_t(db_reader.get_language())
-    # Delayed like the relaunch is, so this response reaches the page before the process goes.
-    threading.Timer(1.2, lambda: os._exit(43)).start()
-    return HTMLResponse(
-        f'<span style="color:#f87171;font-size:13px">{t("desktop_remove_doing")}</span>')
 
 
-@app.post("/api/settings/password/clear")
-async def clear_ui_password(request: Request):
-    """Turn the login back off. Only reachable from inside an authenticated session (the gate in
-    setup_check), so it can't be used to strip protection from outside."""
-    if auth.env_password_wins():
-        return Response("set in the environment", status_code=409)
-    auth.clear_password()
-    return Response(status_code=204, headers={"HX-Refresh": "true"})
 
 
 # ── HTMX partial ─────────────────────────────────────────────────────────────
 
-@app.get("/api/charging-live", response_class=HTMLResponse)
-async def charging_live(request: Request):
-    status = db_reader.get_latest_status()
-    return templates.TemplateResponse(request, "partials/charging_live.html",
-                                      _ctx(status=status, session=db_reader.open_charge()))
 
 
-@app.get("/api/battery-card", response_class=HTMLResponse)
-async def battery_card(request: Request):
-    status = db_reader.get_latest_status()
-    return templates.TemplateResponse(request, "partials/battery_card.html", _ctx(status=status))
 
 
 def _charging_chart() -> dict | None:
@@ -5250,11 +2570,6 @@ def _live_age(status: dict) -> dict:
     return {"data_age_s": age_s, "frame_lags": bool(status.get("data_age"))}
 
 
-@app.get("/api/charging-chart", response_class=HTMLResponse)
-async def charging_chart(request: Request):
-    """The Charges page polls this for the chart of the charge in progress; empty while none runs."""
-    live = await run_in_threadpool(_charging_chart)   # it may read Home Assistant: not on the event loop
-    return templates.TemplateResponse(request, "partials/charging_chart.html", _ctx(live=live))
 
 
 def _trip_live_chart() -> dict | None:
@@ -5270,68 +2585,18 @@ def _trip_live_chart() -> dict | None:
     return dict(trip, soc_now=socs[-1] if socs else None, distance_km=km, **_live_age(status))
 
 
-@app.get("/api/trip-live-chart", response_class=HTMLResponse)
-async def trip_live_chart(request: Request):
-    """The Trips page polls this for the chart of the trip in progress; empty while none runs."""
-    return templates.TemplateResponse(request, "partials/trip_live_chart.html", _ctx(live=_trip_live_chart()))
 
 
-@app.get("/api/status-card", response_class=HTMLResponse)
-async def status_card(request: Request):
-    status = db_reader.get_latest_status()
-    vehicle, _ = db_reader.get_vehicle()
-    return templates.TemplateResponse(request, "partials/status_card.html", _ctx(
-        status=status, vehicle=vehicle,
-        car_resp=db_reader.command_responsiveness(),
-        battery_price=db_reader.current_blended_price(),   # #200 — must match the overview route
-    ))
 
 
-@app.get("/api/measured-capacity", response_class=HTMLResponse)
-async def measured_capacity(request: Request):
-    """The pack's measured capacity hint, fetched by the Settings page instead of built into it:
-    the estimate integrates every qualifying charge and was 927 ms of a 1.36 s page."""
-    return templates.TemplateResponse(request, "partials/measured_capacity.html", _ctx(
-        measured_capacity=db_reader.get_battery_health().get("latest_capacity_kwh"),
-    ))
 
 
-@app.get("/api/polling-card", response_class=HTMLResponse)
-async def polling_card(request: Request):
-    """The Cloud link card's body, fetched when the card is opened. It was built inside
-    settings_page for every load of the page, open or not, and that cost was the whole of the
-    slowness reported hours after 4.5.0 went out."""
-    return templates.TemplateResponse(request, "partials/polling_card.html", _ctx(
-        polling=db_reader.polling_summary(),
-    ))
 
 
-@app.get("/api/link-pill", response_class=HTMLResponse)
-async def link_pill(request: Request):
-    """The data-link tile beside the Overview heading, on its own 30-second refresh."""
-    if _IS_DEMO:
-        return HTMLResponse("")            # demo runs no poller: a silent heartbeat is not an outage
-    return templates.TemplateResponse(request, "partials/link_pill.html", _ctx(
-        data_link=db_reader.data_link(db_reader.get_latest_status()),
-    ))
 
 
-@app.get("/api/last-position", response_class=JSONResponse)
-async def last_position(track: str | None = None):
-    """The Overview map's marker, polled by the map itself. It was drawn once, at page load, and
-    never moved: the status card beside it refreshes every 30 s, so "last seen 6 s ago" stood next
-    to a marker left wherever the car was when the page was opened. Local data only — see
-    _last_position."""
-    pos = _last_position(db_reader.get_latest_status(), i18n.get_t(db_reader.get_language()), have=track)
-    return JSONResponse(pos, headers={"Cache-Control": "no-store"})
 
 
-@app.get("/api/v2l-card", response_class=HTMLResponse)
-async def v2l_card(request: Request):
-    """The Overview's V2L block, refreshed live (every 10 s, matching the V2L poll cadence) so the
-    instantaneous power tracks the load during a session — the parent "Last charge" card is static."""
-    return templates.TemplateResponse(request, "partials/v2l_card.html",
-                                      _ctx(v2l=db_reader.get_v2l_status()))
 
 
 def _charge_window() -> str:
@@ -5351,61 +2616,10 @@ def _charge_window() -> str:
     return f"{start} – {end}"
 
 
-@app.get("/api/overview-hero", response_class=HTMLResponse)
-async def overview_hero(request: Request):
-    """Overview hero card (image + live status chips + quick commands + charging animation).
-    Auto-refreshed every 30s by the #hero-card wrapper so the chips and toggle states stay
-    current; reads the last polled status from the DB (no extra cloud call)."""
-    status = db_reader.get_latest_status()
-    vehicle, _ = db_reader.get_vehicle()
-    return templates.TemplateResponse(request, "partials/overview_hero.html", _ctx(
-        status=status, vehicle=vehicle, charge_limit=db_reader.configured_charge_limit((vehicle or {}).get("vin") or ""),
-    ))
 
 
-@app.post("/api/refresh", response_class=HTMLResponse)
-async def refresh_now(request: Request):
-    """On-demand status pull from the Leapmotor cloud (like kerniger's 'Refresh data' button): fetch
-    the car's current state RIGHT NOW instead of waiting for the next ~30s poll, then re-render the
-    status card. Mate still reads PASSIVELY, so this won't wake a sleeping car — it only skips the
-    wait when the car is already awake (e.g. while charging or just used)."""
-    import asyncio
-    # One car for the read AND the write: the picker can move while the cloud answers (#338).
-    vin = (db_reader.get_vehicle()[0] or {}).get("vin")
-    signals = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.get_fresh_signals(vin))
-    if signals:
-        db_reader.save_fresh_signals(signals, vin)
-    # Global button (sidebar) → reload the current page so the fresh state shows wherever the user is.
-    return Response(status_code=200, headers={"HX-Refresh": "true"})
 
 
-@app.get("/api/debug/signals", response_class=JSONResponse)
-async def debug_signals():
-    """Read-only diagnostic: the car's current RAW signal dict from the cloud (same fetch as the
-    Refresh button — no data is stored or changed). Used to reverse-engineer a signal that arrives
-    wrong, e.g. GitHub #30: a UK car shown in the sea because its longitude comes through with the
-    wrong sign. `gps_signals` isolates the GPS ids so a west-longitude user can paste just those;
-    `all_signals` is the full dict for spotting an unmapped sign/hemisphere field."""
-    import asyncio
-    vin = (db_reader.get_vehicle()[0] or {}).get("vin")
-    sig = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.get_fresh_signals(vin))
-    if not sig:
-        return JSONResponse(
-            {"error": "no live signals (car asleep or unreachable) — retry right after using the car"},
-            status_code=503)
-    # 2/3 are the SIGNED pair, 3724/3725 the unsigned magnitudes (2190/2191 fallbacks). The signed
-    # ids were missing from this list — the one endpoint written to debug a sign bug didn't show
-    # the sign (#158). `parsed` goes through the same resolver that writes the position row, with
-    # this car's own sign, so what you read here is what Mate would store.
-    gps_ids = ("2", "3", "3724", "3725", "2190", "2191")
-    return JSONResponse({
-        "gps_signals": {k: sig.get(k) for k in gps_ids if k in sig},
-        "parsed": dict(zip(("latitude", "longitude"), db_reader.position_from_signals(sig, vin))),
-        "remembered_sign": db_reader.remembered_signs(vin),
-        "all_signals": sig,
-    })
 
 
 def _diag_pre(text: str, label: str) -> HTMLResponse:
@@ -5427,20 +2641,8 @@ def _diag_pre(text: str, label: str) -> HTMLResponse:
         f'</div>')
 
 
-@app.get("/api/diagnostics/logs", response_class=HTMLResponse)
-async def diagnostics_logs(which: str = "poller"):
-    """Recent lines of the poller/web rotating log file (redacted), as an HTMX fragment."""
-    return _diag_pre(diagnostics.read_log_tail(which, lines=200), f"mate-{which}.log")
 
 
-@app.get("/api/diagnostics/signals", response_class=HTMLResponse)
-async def diagnostics_signals_fragment():
-    """The car's current raw signal dict (live fetch), as an HTMX fragment for the card."""
-    import asyncio
-    sig = await asyncio.get_event_loop().run_in_executor(None, command_client.get_fresh_signals)
-    text = (json.dumps(sig, indent=2, sort_keys=True) if sig
-            else "(no live signals — car asleep or unreachable; retry right after using the car)")
-    return _diag_pre(text, "signals.json")
 
 
 @app.get("/api/diagnostics/bundle")
@@ -5492,26 +2694,8 @@ def _missed_charges_preview_html(t, cands: list[dict]) -> str:
             f'<ul class="space-y-0.5">{"".join(rows)}</ul>{btn}</div>')
 
 
-@app.get("/api/diagnostics/missed-charges", response_class=HTMLResponse)
-async def missed_charges_preview(request: Request):
-    """Dry-run scan for charges that happened while the car was asleep before live
-    reconstruction existed (GitHub #35). Shows what WOULD be added — nothing is written."""
-    import asyncio
-    t = i18n.get_t(db_reader.get_language())
-    cands = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: db_reader.scan_missed_charges(apply=False))
-    return HTMLResponse(_missed_charges_preview_html(t, cands))
 
 
-@app.post("/api/diagnostics/missed-charges", response_class=HTMLResponse)
-async def missed_charges_apply(request: Request):
-    """Apply the missed-charge scan — insert the candidates as reconstructed charges.
-    Idempotent (re-running creates no duplicates)."""
-    import asyncio
-    t = i18n.get_t(db_reader.get_language())
-    created = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: db_reader.scan_missed_charges(apply=True))
-    return HTMLResponse(f'<span style="color:#22c55e">✓ {t("missed_added").format(n=len(created))}</span>')
 
 
 # ── Command routes ────────────────────────────────────────────────────────────
@@ -5554,145 +2738,20 @@ _COMMANDS = {
     "sentry_off":        command_client.sentry_off,
 }
 
-@app.get("/api/cmd-grid", response_class=HTMLResponse)
-async def cmd_grid(request: Request):
-    status = db_reader.get_latest_status()
-    vehicle, _ = db_reader.get_vehicle()
-    vin = vehicle.get("vin") if vehicle else None
-    comfort = _comfort_rows(vin, (vehicle or {}).get("car_type", ""))
-    return templates.TemplateResponse(request, "partials/cmd_grid.html", _ctx(
-        vin=vin, status=status, comfort=comfort, **_wins_ctx(),
-        ac_off_shown=capability_profile.command_shown(vin, "climate_off"),
-        is_t03=(vehicle.get("car_type") or "").upper() == "T03" if vehicle else False,
-    ))
 
 
-@app.post("/api/seat/{func}/{position}", response_class=HTMLResponse)
-async def set_seat(request: Request, func: str, position: str):
-    """Seat heat/vent level (0–3) via the kerniger payload. The slider posts ?level=N."""
-    form = await request.form()
-    try:
-        level = int(form.get("level", 0))
-    except (TypeError, ValueError):
-        level = 0
-    import asyncio
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.seat_comfort(func, position, level))
-    if ok:
-        side = "driver" if position == "driver" else "passenger"
-        _veh, _ = db_reader.get_vehicle()
-        _optimistic_comfort(_veh.get("vin") if _veh else None,
-                            {f"seat_{func}_{side}": max(0, min(level, 3))})
-        _t = i18n.get_t(db_reader.get_language())
-        txt = f"{_t('lvl_abbr')} {level}" if level > 0 else _t('lvl_off')
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {txt}</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/windows", response_class=HTMLResponse)
-async def set_windows_api(request: Request):
-    """Open all windows to a 0–100% position (slider). cmd 230 is global — all four move together."""
-    form = await request.form()
-    try:
-        pct = max(0, min(int(form.get("pct", 0)), 100))
-    except (TypeError, ValueError):
-        pct = 0
-    import asyncio
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.set_windows(pct))
-    if ok:
-        db_reader.write_optimistic_status({"windows_open": 1 if pct > 0 else 0})
-        # Remember the commanded position: the B10 can't report its real window % (dead sensor),
-        # so the slider reflects what was last SET rather than guessing from open/closed (#62).
-        db_reader.set_setting("windows_cmd_pct", str(pct))
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {pct}%</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/climate-temp", response_class=HTMLResponse)
-async def set_climate_temp_api(request: Request):
-    """Set the climate target temperature (18–32 °C); auto-picks cool/heat vs the cabin temp."""
-    form = await request.form()
-    try:
-        temp = int(form.get("temp", 0))
-    except (TypeError, ValueError):
-        return HTMLResponse('<span style="color:#ef4444">✗</span>', status_code=400)
-    inside = (db_reader.get_latest_status() or {}).get("inside_temp")
-    import asyncio
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.set_climate_temp(temp, inside))
-    if ok:
-        import time
-        db_reader.boost_selected_car(60)   # re-poll THIS car within seconds, not 30s
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {max(18, min(temp, 32))}°C</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/climate-fan", response_class=HTMLResponse)
-async def set_fan_level_api(request: Request):
-    """Set the A/C fan to one of the car's speeds (signal 1941), preserving the current mode / recirc / temp."""
-    form = await request.form()
-    from ui_command_access import fan_top
-    vehicle, settings = db_reader.get_vehicle()
-    top = fan_top((vehicle or {}).get("vin"), settings.get)
-    try:
-        level = max(1, min(int(form.get("level", 0)), top))
-    except (TypeError, ValueError):
-        return HTMLResponse('<span style="color:#ef4444">✗</span>', status_code=400)
-    import asyncio
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.set_fan_level(level))
-    if ok:
-        import time
-        db_reader.boost_selected_car(60)   # re-poll THIS car within seconds, not 30s
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {level}/{top}</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/climate-recirc", response_class=HTMLResponse)
-async def set_recirc_api(request: Request):
-    """Toggle air recirculation (signal 1943; on = recirculate, off = fresh air), preserving the
-    current mode / fan / temp."""
-    form = await request.form()
-    on = str(form.get("on", "")).lower() in ("1", "true", "on")
-    import asyncio
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.set_recirc(on))
-    if ok:
-        import time
-        db_reader.boost_selected_car(60)   # re-poll THIS car within seconds, not 30s
-        return HTMLResponse(f'<span style="color:#22c55e">✓</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/poll-settings", response_class=HTMLResponse)
-async def poll_settings(request: Request):
-    """Save the user-tunable poll cadence (parked / driving seconds). The poller picks
-    these up live on its next cycle."""
-    form = await request.form()
-    try:
-        lo, hi = db_reader.POLL_PARKED_RANGE_S
-        parked = max(lo, min(int(form.get("poll_parked", db_reader.POLL_PARKED_DEFAULT_S)), hi))
-        lo, hi = db_reader.POLL_DRIVING_RANGE_S
-        driving = max(lo, min(int(form.get("poll_driving", db_reader.POLL_DRIVING_DEFAULT_S)), hi))
-    except (ValueError, TypeError):
-        return HTMLResponse('<span style="color:#ef4444">Invalid value</span>', status_code=400)
-    db_reader.set_setting("poll_parked", str(parked))
-    db_reader.set_setting("poll_driving", str(driving))
-    return HTMLResponse(f'<span style="color:#22c55e">✓ {parked}s / {driving}s</span>')
 
 
-@app.post("/api/settings/charge-detect", response_class=HTMLResponse)
-async def charge_detect_settings(request: Request):
-    """Save the charge-detection current floor (A). Below this the plugged-in current
-    is treated as idle/noise. The poller applies it live on its next cycle."""
-    form = await request.form()
-    try:
-        amps = max(0.5, min(float(form.get("charge_detect_min_a", 2.0)), 16.0))
-    except (ValueError, TypeError):
-        return HTMLResponse('<span style="color:#ef4444">Invalid value</span>', status_code=400)
-    db_reader.set_setting("charge_detect_min_a", str(amps))
-    return HTMLResponse(f'<span style="color:#22c55e">✓ {amps:g} A</span>')
 
 
 # Defaults + safe ranges for the Advanced tunables. The reconstruction floor is
@@ -5707,64 +2766,8 @@ _ADVANCED_DEFAULTS = {
 }
 
 
-@app.post("/api/settings/advanced", response_class=HTMLResponse)
-async def advanced_settings(request: Request):
-    """Save the Advanced tunables (reconstruction floor, vampire-drain noise floor,
-    AC/DC power threshold). The poller re-reads them live on its next cycle; the
-    vampire + AC/DC values are read at compute/finalize time. A `reset` field restores
-    every default."""
-    form = await request.form()
-    t = i18n.get_t(db_reader.get_language())
-    if form.get("reset"):
-        for key, (default, _lo, _hi) in _ADVANCED_DEFAULTS.items():
-            db_reader.set_setting(key, str(default))
-        return HTMLResponse(f'<span style="color:#22c55e">{t("adv_reset_done")}</span>')
-    try:
-        for key, (default, lo, hi) in _ADVANCED_DEFAULTS.items():
-            if key in form:
-                val = max(lo, min(float(form.get(key, default)), hi))
-                db_reader.set_setting(key, str(val))
-    except (ValueError, TypeError):
-        return HTMLResponse('<span style="color:#ef4444">Invalid value</span>', status_code=400)
-    return HTMLResponse(f'<span style="color:#22c55e">{t("adv_saved")}</span>')
 
 
-@app.post("/api/settings/capacity", response_class=HTMLResponse)
-async def capacity_settings(request: Request):
-    """Override the usable battery capacity used for energy calculations (#35). The
-    first override snapshots the current value as the SoH reference so the health page
-    keeps measuring against the as-new spec, not the new (possibly aged) figure."""
-    form = await request.form()
-    t = i18n.get_t(db_reader.get_language())
-    try:
-        kwh = max(10.0, min(float(form.get("battery_capacity_kwh", 0)), 200.0))
-    except (ValueError, TypeError):
-        return HTMLResponse('<span style="color:#ef4444">Invalid value</span>', status_code=400)
-    # The SoH reference is now correctable. It used to be snapshotted once and then frozen for
-    # good, with no way to see or change it — so a reference caught from the wrong number (the two
-    # defaults this form and the code carried, #221) put battery health above 100% for ever, and
-    # the only figure that could explain it was invisible. Sent empty → the old behaviour: keep
-    # what is there, or snapshot the value being replaced.
-    try:
-        _typed = str(form.get("battery_nominal_kwh", "") or "").strip()
-        nominal = max(10.0, min(float(_typed), 200.0)) if _typed else None
-    except (ValueError, TypeError):
-        return HTMLResponse('<span style="color:#ef4444">Invalid value</span>', status_code=400)
-    if nominal is None:
-        # Sent empty: keep the car's reference, or snapshot the capacity being replaced, its own.
-        nominal = db_reader.get_soh_reference_kwh() or db_reader.get_battery_capacity_kwh()
-    # The install-wide values predate the per-car columns and are the first car's fallback. Written
-    # from another car they became every car's SoH reference (#472, a B10 and a B03X).
-    if db_reader.selected_is_first_vehicle():
-        db_reader.set_setting("battery_capacity_nominal_kwh", str(nominal))
-        db_reader.set_setting("battery_capacity_kwh", str(kwh))
-    # The car's own row is what the poller's energy math and the health page read.
-    db_reader.set_vehicle_capacity_current(kwh, nominal)
-    # Somebody has now chosen this car's pack, which is the question the "never set up" strip asks.
-    # Before v3.14.1 only the wizard could answer it, so a car corrected properly from here went on
-    # being accused — @cookingeek, on the first install with two real cars.
-    db_reader.mark_vehicle_configured()
-    return HTMLResponse(f'<span style="color:#22c55e">✓ {kwh:g} kWh</span>')
 
 
 _BOOST_DEFAULT_S = 300   # 5 min — covers the "got in the car → started driving" window
@@ -5781,11 +2784,6 @@ async def boost(seconds: int = _BOOST_DEFAULT_S):
     return {"status": "boost on", "seconds": seconds}
 
 
-@app.get("/api/charge-plan")
-async def get_charge_plan():
-    import asyncio
-    plan = await asyncio.get_event_loop().run_in_executor(None, command_client.get_charge_plan)
-    return plan or {}
 
 
 def _car_slot(cache: dict) -> dict:
@@ -5805,51 +2803,16 @@ def _car_slot(cache: dict) -> dict:
 _energy_cache: dict = {}
 
 
-@app.get("/api/energy-breakdown", response_class=HTMLResponse)
-async def energy_breakdown(request: Request, refresh: int = 0):
-    """Last-week energy split (driving / A/C / other) as an HTML partial. Cached 6h
-    (weekly data changes slowly) to avoid an API call on every Statistics page load."""
-    import time, asyncio
-    slot = _car_slot(_energy_cache)
-    if refresh or not slot["data"] or time.time() - slot["ts"] >= 6 * 3600:
-        data = await asyncio.get_event_loop().run_in_executor(None, command_client.get_energy_breakdown)
-        if data:
-            slot["data"] = data
-            slot["ts"] = time.time()
-    return templates.TemplateResponse(request, "partials/energy_breakdown.html", _ctx(eb=slot["data"]))
 
 
 _rank_cache: dict = {}
 
 
-@app.get("/api/consumption-rank", response_class=HTMLResponse)
-async def consumption_rank(request: Request, refresh: int = 0):
-    """6-week consumption trend (kWh/100km) + driver ranking, as an HTML partial. Cached 6h."""
-    import time, asyncio
-    slot = _car_slot(_rank_cache)
-    if refresh or not slot["data"] or time.time() - slot["ts"] >= 6 * 3600:
-        data = await asyncio.get_event_loop().run_in_executor(None, command_client.get_consumption_rank)
-        if data:
-            slot["data"] = data
-            slot["ts"] = time.time()
-    return templates.TemplateResponse(request, "partials/consumption_rank.html", _ctx(cr=slot["data"]))
 
 
 _cum_cache: dict = {}
 
 
-@app.get("/api/cumulative-summary", response_class=HTMLResponse)
-async def cumulative_summary(request: Request, refresh: int = 0):
-    """Since-delivery cumulative totals from the cloud (total energy incl. parked, mileage, lifetime
-    kWh/100km, driving vs parked split), as an HTML partial. Lifetime data → cached 6h."""
-    import time, asyncio
-    slot = _car_slot(_cum_cache)
-    if refresh or not slot["data"] or time.time() - slot["ts"] >= 6 * 3600:
-        data = await asyncio.get_event_loop().run_in_executor(None, command_client.get_cumulative_summary)
-        if data is not None:
-            slot["data"] = data
-            slot["ts"] = time.time()
-    return templates.TemplateResponse(request, "partials/cumulative_summary.html", _ctx(cs=slot["data"]))
 
 
 _period_cache: dict = {}
@@ -5872,30 +2835,6 @@ def _pcache_key(key: str) -> str:
     return f"{(db_reader._selected_vin() or '-').lower()}|{key}"
 
 
-@app.get("/api/plugin-consumption", response_class=HTMLResponse)
-async def plugin_consumption(request: Request, refresh: int = 0):
-    """The car's OWN two consumptions — kWh/100 km and L/100 km — over ITS OWN window.
-
-    getPlugInLastNweeks100kmEC takes no date range: the request carries the VIN and nothing else,
-    so unlike getEC this cannot be asked for "July". What it answers is the six-week block the
-    official app puts under "last 6 weeks", and the figures match that screen to the decimal
-    (@pdifeo's C10: 11.1 kWh + 1.6 L, ours: 20.0 + 0.0). Confirmed on a range-extender bundle and
-    on our own BEV — same shape on both, fuel simply zero on the electric car.
-
-    Its own window, said out loud on the card, because a number borrowed from another period and
-    printed beside monthly ones is how two right figures start contradicting each other."""
-    import time, asyncio
-    key = "plugin6w"
-    c = _period_cache.get(_pcache_key(key))
-    if refresh or not c or time.time() - c["ts"] >= 1800:
-        data = await asyncio.get_event_loop().run_in_executor(
-            None, command_client.get_plugin_consumption)
-        if data is not None:
-            _period_cache[_pcache_key(key)] = {"data": data, "ts": time.time()}
-        pc = data if data is not None else (c["data"] if c else None)
-    else:
-        pc = c["data"]
-    return templates.TemplateResponse(request, "partials/plugin_consumption.html", _ctx(pc=pc))
 
 
 def _enrich_eb_with_trip_totals(eb: "dict | None", begin_ts: int, end_ts: int,
@@ -6020,106 +2959,8 @@ def _clamp_begin_to_first_trip(begin_ts: int) -> int:
     return max(begin_ts, first_ts) if first_ts is not None else begin_ts
 
 
-@app.get("/api/energy-period", response_class=HTMLResponse)
-async def energy_period(request: Request, period: str = "", start: str = "", end: str = "",
-                         month: str = "", refresh: int = 0):
-    """Energy split (driving / A/C / other) for a CURRENT period (day|week|month) OR a custom
-    date range [start,end] (YYYY-MM-DD; day-granular — the cloud has no finer reliable bound).
-    Reuses the shared energy_breakdown partial, with the label adapted to the period. The split
-    is the DRIVING-session figure (same as the official app); parked/standby energy isn't in it.
-    `month` ('YYYY-MM') optionally overrides `period=month` to a SPECIFIC month (e.g. the one the
-    Report page has navigated to) instead of the real current one — same day-by-day-growing /
-    full-month bounds as the Report page's own driving tiles. Cached 30 min per resolved window."""
-    import time, asyncio
-    from datetime import datetime, timedelta, timezone
-    t = i18n.get_t(db_reader.get_language())
-    tz = db_reader._local_tz()
-    now = datetime.now(timezone.utc).astimezone(tz)
-    try:
-        if period == "month" and month:
-            b_ts, e_ts = _report_month_bounds(month, now)
-            b, e = datetime.fromtimestamp(b_ts, tz=tz), datetime.fromtimestamp(e_ts, tz=tz)
-            label, key = i18n.fmt_month_year(db_reader.get_language(), b), f"p:month:{month}:{e_ts}"
-        elif start and end:
-            b = datetime.strptime(start, "%Y-%m-%d").replace(
-                hour=0, minute=0, second=0, microsecond=0, tzinfo=now.tzinfo)
-            e = datetime.strptime(end, "%Y-%m-%d").replace(
-                hour=23, minute=59, second=59, microsecond=0, tzinfo=now.tzinfo)
-            if b > e:
-                b, e = e.replace(hour=0, minute=0, second=0), b.replace(hour=23, minute=59, second=59)
-            if e > now:
-                e = now
-            _fd = lambda s: datetime.strptime(s, "%Y-%m-%d").strftime("%d/%m/%Y")
-            label = f"{_fd(start)} → {_fd(end)}"
-            key = f"r:{start}:{end}"
-        elif period == "week":
-            b = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
-            e, label, key = now, t("ec_this_week"), f"p:week:{now.strftime('%Y-%m-%d')}"
-        elif period == "month":
-            b = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-            e, label, key = now, t("ec_this_month"), f"p:month:{now.strftime('%Y-%m')}"
-        elif period == "alltime":
-            first = db_reader.get_first_trip_date()
-            if first:
-                b = datetime.strptime(first, "%Y-%m-%d").replace(
-                    hour=0, minute=0, second=0, microsecond=0, tzinfo=now.tzinfo)
-            else:
-                b = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=730)
-            e, label, key = now, t("ec_alltime_title"), f"p:all:{first or 'na'}:{now.strftime('%Y-%m-%d')}"
-        else:
-            b = now.replace(hour=0, minute=0, second=0, microsecond=0)
-            e, label, key = now, t("ec_today"), f"p:day:{now.strftime('%Y-%m-%d')}"
-        begin_ts, end_ts = int(b.timestamp()), int(e.timestamp())
-    except Exception:
-        return templates.TemplateResponse(request, "partials/energy_breakdown.html", _ctx(eb=None, eb_label=None))
-    begin_ts = _clamp_begin_to_first_trip(begin_ts)   # #121: month/custom windows before the first trip
-    c = _period_cache.get(_pcache_key(key))
-    if refresh or not c or time.time() - c["ts"] >= 1800:
-        data = await asyncio.get_event_loop().run_in_executor(
-            None, command_client.get_energy_breakdown_range, begin_ts, end_ts)
-        # Never cache a None: a transient cloud miss must not poison the slot for 30 min — the next
-        # load retries. Keep the last good value if this fetch missed. (Genuinely-empty windows just
-        # re-query each load; that's rare and correct.)
-        if data is not None:
-            _period_cache[_pcache_key(key)] = {"data": data, "ts": time.time()}
-        eb = data if data is not None else (c["data"] if c else None)
-    else:
-        eb = c["data"]
-    eb = _enrich_eb_with_trip_totals(eb, begin_ts, end_ts)
-    return templates.TemplateResponse(request, "partials/energy_breakdown.html",
-                                      _ctx(eb=eb, eb_label=label, is_reev=db_reader.is_reev_car()))
 
 
-@app.get("/api/energy-since-charge", response_class=HTMLResponse)
-async def energy_since_charge(request: Request, refresh: int = 0):
-    """Driving energy split (getEC) for the window [end of the last completed charge, now] —
-    i.e. everything driven since the battery was last topped up. Same live cloud query +
-    partial as the day/week/month/alltime period views, just with the charge's end as the
-    lower bound instead of a calendar boundary. Cached 30 min, keyed to that end timestamp so
-    a newly-finished charge starts a fresh window automatically (no stale cache to clear)."""
-    import time, asyncio
-    from datetime import datetime, timezone
-    t = i18n.get_t(db_reader.get_language())
-    last_charge_end = db_reader.get_last_charge_end()
-    if last_charge_end is None:
-        return templates.TemplateResponse(request, "partials/energy_breakdown.html",
-                                          _ctx(eb=None, eb_label=t("ec_since_charge_title")))
-    now = datetime.now(timezone.utc).astimezone(db_reader._local_tz())
-    begin_ts, end_ts = int(last_charge_end.timestamp()), int(now.timestamp())
-    label = f"{t('ec_since_charge_title')} · {last_charge_end.strftime('%d/%m %H:%M')}"
-    key = f"p:sincecharge:{begin_ts}"
-    c = _period_cache.get(_pcache_key(key))
-    if refresh or not c or time.time() - c["ts"] >= 1800:
-        data = await asyncio.get_event_loop().run_in_executor(
-            None, command_client.get_energy_breakdown_range, begin_ts, end_ts)
-        if data is not None:
-            _period_cache[_pcache_key(key)] = {"data": data, "ts": time.time()}
-        eb = data if data is not None else (c["data"] if c else None)
-    else:
-        eb = c["data"]
-    eb = _enrich_eb_with_trip_totals(eb, begin_ts, end_ts, battery_only=True)
-    return templates.TemplateResponse(request, "partials/energy_breakdown.html",
-                                      _ctx(eb=eb, eb_label=label, is_reev=db_reader.is_reev_car()))
 
 
 def _report_month_bounds(month: str, now: "datetime") -> "tuple[int, int]":
@@ -6137,36 +2978,6 @@ def _report_month_bounds(month: str, now: "datetime") -> "tuple[int, int]":
     return int(b.timestamp()), int(e.timestamp())
 
 
-@app.get("/api/report-driving", response_class=HTMLResponse)
-async def report_driving(request: Request, month: str, refresh: int = 0):
-    """Consumo medio + Energia consumata for the Monthly Report's driving tiles, sourced from the
-    SAME live getEC query as the Statistics/Report period cards — so "today" (both here and in the
-    getEC card above) always shows the SAME figure, instead of this section's old per-trip local sum
-    (which silently differs whenever a trip fell back to the SoC estimate). `month` = 'YYYY-MM', the
-    one the Report page is already showing (always passed explicitly — never guessed here). Cached
-    30 min per month, same as the other period cards."""
-    import time, asyncio
-    from datetime import datetime, timezone
-    tz = db_reader._local_tz()
-    try:
-        now = datetime.now(timezone.utc).astimezone(tz)
-        begin_ts, end_ts = _report_month_bounds(month, now)
-    except (ValueError, TypeError):
-        return templates.TemplateResponse(request, "partials/report_driving_energy.html", _ctx(eb=None))
-    begin_ts = _clamp_begin_to_first_trip(begin_ts)   # #121: a first partial month starts before the first trip
-    key = f"p:reportmonth:{month}:{end_ts}"
-    c = _period_cache.get(_pcache_key(key))
-    if refresh or not c or time.time() - c["ts"] >= 1800:
-        data = await asyncio.get_event_loop().run_in_executor(
-            None, command_client.get_energy_breakdown_range, begin_ts, end_ts)
-        if data is not None:
-            _period_cache[_pcache_key(key)] = {"data": data, "ts": time.time()}
-        eb = data if data is not None else (c["data"] if c else None)
-    else:
-        eb = c["data"]
-    eb = _enrich_eb_with_trip_totals(eb, begin_ts, end_ts)
-    # report_driving_energy.html does not carry the coverage line, so it needs no is_reev.
-    return templates.TemplateResponse(request, "partials/report_driving_energy.html", _ctx(eb=eb))
 
 
 def _car_picture_cache_path() -> str:
@@ -6330,111 +3141,15 @@ def _simple_charge_scheduler() -> bool:
         capability_profile.parse_abilities((veh or {}).get("abilities")))
 
 
-@app.post("/api/charge-limit", response_class=HTMLResponse)
-async def set_charge_limit(request: Request):
-    form = await request.form()
-    try:
-        percent = int(form.get("percent", 0))
-    except (ValueError, TypeError):
-        return HTMLResponse('<span style="color:#ef4444">Invalid value</span>', status_code=400)
-    if not (50 <= percent <= 100):
-        return HTMLResponse('<span style="color:#ef4444">Must be 50–100%</span>', status_code=400)
-    import asyncio
-    simple = _simple_charge_scheduler()
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.set_charge_limit(percent, simple=simple)
-    )
-    if ok:
-        # Mirror the new limit into settings so the Overview hero shows the right "to X%" at once,
-        # before the next poll re-reads it from the car.
-        db_reader.set_setting("charge_limit_percent", str(percent))
-        return HTMLResponse(f'<span style="color:#22c55e">✓ Limit set to {percent}%</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
 # ── Scheduling (native B10: charge cmd 190, climate cmd 171) ───────────────────
-@app.get("/api/charge-schedule")
-async def get_charge_schedule_api():
-    """Current charge schedule (read-only) — populates the Charges-page form."""
-    import asyncio
-    sched = await asyncio.get_event_loop().run_in_executor(None, command_client.get_charge_schedule)
-    return sched or {}
 
 
-@app.post("/api/charge-schedule", response_class=HTMLResponse)
-async def save_charge_schedule_api(request: Request):
-    """Read-modify-write the charge window (enable / target SoC / start / end / days). Days come
-    as `days` checkbox values = their position in the Monday-first `cycles` mask (0=Mon..6=Sun);
-    the chips are DISPLAYED in the app's Dom→Sab order but each carries its Mon-first index.
-    Changes the car's stored schedule — fired only on explicit user save."""
-    import re, asyncio
-    form = await request.form()
-    enabled = (form.get("enabled") or "") in ("1", "on", "true", "True")
-    try:
-        soc = int(form.get("soc_limit") or 80)
-    except (ValueError, TypeError):
-        soc = 80
-    start = (form.get("start_time") or "").strip()
-    end = (form.get("end_time") or "").strip()
-    sel_days = set(form.getlist("days"))                      # Mon-first positions, e.g. {"0","1"} = Mon+Tue
-    cycles = command_client.cycles_from_day_flags([str(i) in sel_days for i in range(7)])
-    t = i18n.get_t(db_reader.get_language())
-    if not re.match(r"^\d{2}:\d{2}$", start) or not re.match(r"^\d{2}:\d{2}$", end):
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t("sched_bad_time")}</span>', status_code=400)
-    if not (50 <= soc <= 100):
-        return HTMLResponse('<span style="color:#ef4444">✗ 50–100%</span>', status_code=400)
-    simple = _simple_charge_scheduler()
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.save_charge_schedule(
-            enabled=enabled, soc_limit=soc, start_time=start, end_time=end, cycles=cycles, simple=simple))
-    if ok:
-        # Refresh the Overview's cached window straight away (#173). The poller re-reads it from the
-        # car only every 30 min; without this the chip would keep showing the OLD times right after
-        # you changed them here, which reads as a bug rather than as a cache.
-        db_reader.set_charge_schedule_window(enabled, start, end)
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {t("sched_saved")}</span>',
-                            headers={"HX-Trigger": "chargeScheduleSaved"})
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.get("/api/climate-schedule")
-async def get_climate_schedule_api():
-    """Current climate (pre-conditioning) schedule (read-only) — populates the Scheduling-page form.
-    Returns the first entry (Mate manages a single climate schedule) or {}."""
-    import asyncio
-    sched = await asyncio.get_event_loop().run_in_executor(None, command_client.get_climate_schedule)
-    return (sched or [{}])[0] if sched else {}
 
 
-@app.post("/api/climate-schedule", response_class=HTMLResponse)
-async def save_climate_schedule_api(request: Request):
-    """Write the climate (pre-conditioning) schedule (cmd 171). WORKS on the B10 — the historic
-    code -2 was an expired start_time (ClimaSchedulerT01, solved 2026-06-07); save_climate_schedule
-    anchors start_time to the next future occurrence. Mate manages a single climate entry (full
-    replacement). `preset` ∈ cool|heat|vent|defrost|none; `days` are 0=Sun..6=Sat. Fired only on save."""
-    import re, asyncio
-    form = await request.form()
-    enabled = (form.get("enabled") or "") in ("1", "on", "true", "True")
-    preset = (form.get("preset") or "cool").strip()
-    start = (form.get("start_time") or "").strip()
-    days = sorted(int(d) for d in form.getlist("days") if str(d).isdigit() and 0 <= int(d) <= 6)
-    try:
-        temp = int(form.get("temperature") or 25)
-    except (ValueError, TypeError):
-        temp = 25
-    t = i18n.get_t(db_reader.get_language())
-    if preset not in command_client.CLIMATE_PRESETS:
-        return HTMLResponse('<span style="color:#ef4444">✗ preset</span>', status_code=400)
-    if enabled and not re.match(r"^\d{2}:\d{2}$", start):
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t("sched_bad_time")}</span>', status_code=400)
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.save_climate_schedule(
-            enabled=enabled, preset=preset, start_hhmm=start or "07:00",
-            day_positions=days, temperature=temp))
-    if ok:
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {t("sched_saved")}</span>',
-                            headers={"HX-Trigger": "climateScheduleSaved"})
-    return HTMLResponse(_cmd_error_html(msg))
 
 
 # ── One-touch prepare-car (cmd 360 immediate / 361 schedule) ─────────────────────────────────
@@ -6464,113 +3179,16 @@ def _parse_prepare_form(form) -> dict:
         steering=steering, mirror=mirror, dest=dest)
 
 
-@app.get("/api/prepare-car/schedules", response_class=HTMLResponse)
-async def prepare_car_schedules_api(request: Request):
-    """Render the current one-touch prepare-car schedule list (cmd 361, read-only)."""
-    import asyncio
-    entries = await asyncio.get_event_loop().run_in_executor(None, command_client.get_prepare_car_schedule)
-    return templates.TemplateResponse(request, "partials/prepare_car_list.html",
-                                      _ctx(entries=entries or []))
 
 
-@app.post("/api/prepare-car/schedule", response_class=HTMLResponse)
-async def save_prepare_car_schedule_api(request: Request):
-    """Add or edit (by set_id) one prepare-car schedule entry (cmd 361). Full-state replacement: we
-    read the current list, replace/append our entry, and write them all back. start_time is anchored
-    to the next future occurrence (the -2 expired-appointment lesson). Fired only on save."""
-    import re, asyncio, time as _t
-    form = await request.form()
-    t = i18n.get_t(db_reader.get_language())
-    start = (form.get("start_time") or "").strip()
-    if not re.match(r"^\d{2}:\d{2}$", start):
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t("sched_bad_time")}</span>', status_code=400)
-    days = sorted(int(d) for d in form.getlist("days") if str(d).isdigit() and 0 <= int(d) <= 6)
-    set_id = (form.get("set_id") or "").strip() or None
-    bundle = _parse_prepare_form(form)
-    if not bundle:
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t("prep_pick_one")}</span>', status_code=400)
-
-    def _save():
-        cur = command_client.get_prepare_car_schedule() or []
-        entry = command_client.build_prepare_entry(
-            bundle=bundle, start_hhmm=start, day_positions=days, set_id=set_id)
-        others = []
-        for e in cur:
-            if e.get("set_id") == entry["set_id"]:
-                continue
-            e = dict(e)
-            e.setdefault("update_time", str(int(_t.time() * 1000)))  # keep preserved entries writable
-            others.append(e)
-        return command_client.set_prepare_car_schedule(others + [entry])
-
-    ok, msg = await asyncio.get_event_loop().run_in_executor(None, _save)
-    if ok:
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {t("sched_saved")}</span>',
-                            headers={"HX-Trigger": "prepareCarSaved"})
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/prepare-car/schedule/delete", response_class=HTMLResponse)
-async def delete_prepare_car_schedule_api(request: Request):
-    """Delete one prepare-car schedule entry by set_id (writes back the remaining list)."""
-    import asyncio, time as _t
-    form = await request.form()
-    t = i18n.get_t(db_reader.get_language())
-    set_id = (form.get("set_id") or "").strip()
-
-    def _del():
-        cur = command_client.get_prepare_car_schedule() or []
-        remaining = []
-        for e in cur:
-            if e.get("set_id") == set_id:
-                continue
-            e = dict(e)
-            e.setdefault("update_time", str(int(_t.time() * 1000)))
-            remaining.append(e)
-        return command_client.set_prepare_car_schedule(remaining)
-
-    ok, msg = await asyncio.get_event_loop().run_in_executor(None, _del)
-    if ok:
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {t("sched_saved")}</span>',
-                            headers={"HX-Trigger": "prepareCarSaved"})
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/prepare-car/now", response_class=HTMLResponse)
-async def prepare_car_now_api(request: Request):
-    """Trigger an IMMEDIATE one-touch preparation (cmd 360). ⚠️ Actuates the car now."""
-    import asyncio
-    form = await request.form()
-    t = i18n.get_t(db_reader.get_language())
-    bundle = _parse_prepare_form(form)
-    if not bundle:
-        return HTMLResponse(f'<span style="color:#ef4444">✗ {t("prep_pick_one")}</span>', status_code=400)
-    ok, msg = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.prepare_car_now(bundle))
-    if ok:
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {t("prep_sent")}</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/prepare-car/off", response_class=HTMLResponse)
-async def prepare_car_off_api(request: Request):
-    """Cancel an active preparation — turn A/C + seats + steering + mirror OFF (several commands)."""
-    import asyncio
-    t = i18n.get_t(db_reader.get_language())
-    ok, msg = await asyncio.get_event_loop().run_in_executor(None, command_client.prepare_car_off)
-    if ok:
-        return HTMLResponse(f'<span style="color:#22c55e">✓ {t("prep_off_done")}</span>')
-    return HTMLResponse(_cmd_error_html(msg))
 
 
-@app.post("/api/prepare-car/ready-automation", response_class=HTMLResponse)
-async def save_ready_automation_api(request: Request):
-    """Save the Ready-triggered automation config — read by the POLLER every poll (not by this
-    process); nothing is actuated here, this only persists settings."""
-    form = await request.form()
-    db_reader.save_ready_automation_config(form)
-    t = i18n.get_t(db_reader.get_language())
-    return HTMLResponse(f'<span style="color:#22c55e">✓ {t("ready_saved")}</span>')
 
 
 _OPTIMISTIC = {
@@ -6735,12 +3353,10 @@ def _wants_json(request: Request) -> bool:
 def _cmd_response(request: Request, *, html: str, payload: dict, status: int = 200):
     """Content-negotiated command result: JSON when the client asked for it, else the HTML
     fragment the browser uses — same status code either way."""
-    if _wants_json(request):
-        return JSONResponse(payload, status_code=status)
-    return HTMLResponse(html, status_code=status)
+    return JSONResponse(payload, status_code=status)
 
 
-@app.post("/api/command/{name}", response_class=HTMLResponse)
+@app.post("/api/command/{name}")
 async def run_command(name: str, request: Request, background_tasks: BackgroundTasks):
     fn = _COMMANDS.get(name)
     if not fn:
@@ -6892,19 +3508,6 @@ def battery_options_for_build(region: str | None = None) -> dict[str, list[dict]
 
 # ── Setup wizard ─────────────────────────────────────────────────────────────
 
-@app.get("/setup", response_class=HTMLResponse)
-async def setup_page(request: Request):
-    # The battery list is rendered from the server's map, range-extender packs included, and the page
-    # draws all of it — so it can't drift from what detect-vehicle answers, since both read
-    # battery_options_for_build().
-    active_region = get_region(db_reader.DB_PATH)
-    return templates.TemplateResponse(request, "setup.html", {
-        "battery_options": battery_options_for_build("INTL"),
-        "cn_battery_options": battery_options_for_build("CN"),
-        "region": active_region,
-        "tz_options": db_reader.timezone_options(),
-        "tz_detected": db_reader.detected_tz_name(),
-    })
 
 
 def _restart_container() -> None:
@@ -6916,24 +3519,8 @@ def _restart_container() -> None:
     threading.Timer(1.2, lambda: os._exit(42)).start()
 
 
-@app.post("/api/demo/enable")
-async def demo_enable():
-    """Enter demo mode from inside Mate (the setup screen's 'Try the demo' button), then
-    restart into it. Guarded to a not-yet-configured install and a non-demo process, so it
-    can never replace a real, set-up dashboard by accident."""
-    if _IS_DEMO or db_reader.is_setup_complete():
-        return JSONResponse({"ok": False, "restarting": False})
-    demo.set_flag(True)
-    _restart_container()
-    return JSONResponse({"ok": True, "restarting": True})
 
 
-@app.post("/api/demo/disable")
-async def demo_disable():
-    """Leave demo mode (the in-demo exit banner) and restart into the normal app."""
-    demo.set_flag(False)
-    _restart_container()
-    return JSONResponse({"ok": True, "restarting": True})
 
 
 @app.get("/api/demo/status")
@@ -6944,21 +3531,6 @@ async def demo_status():
     return JSONResponse({"demo": _IS_DEMO})
 
 
-@app.post("/api/setup/application-bundle")
-async def setup_application_bundle(request: Request):
-    from application_bundle import install_bundle, MAX_BYTES
-    form = await request.form()
-    upload = form.get("bundle")
-    if upload is None or not hasattr(upload, "read"):
-        return JSONResponse({"error": "Application bundle required"}, status_code=400)
-    payload = await upload.read(MAX_BYTES + 1)
-    try:
-        from runtime_paths import paths
-        result = await run_in_threadpool(install_bundle, payload, paths().data)
-    except Exception:
-        return JSONResponse({"error": "Invalid application bundle; existing material preserved"}, status_code=400)
-    command_client._session._reset()
-    return JSONResponse({"ok": True, "state": result["state"]})
 
 
 @app.get("/api/setup/cert-status")
@@ -6971,99 +3543,16 @@ async def cert_status_api(region: str = ""):
     return JSONResponse(readiness(command_client.cert_dir(), parameters_directory=paths().data / 'api-v2-private'))
 
 
-@app.post("/api/setup/region")
-async def setup_region_api(request: Request):
-    body = await request.json()
-    reg = normalize_region(body.get("region"))
-    db_reader.set_setting("region", reg)
-    command_client._session._reset()
-    return JSONResponse({"ok": True, "region": reg})
 
 
-@app.post("/api/setup/cn/send-sms")
-async def setup_cn_send_sms(request: Request):
-    import asyncio
-    body = await request.json()
-    phone = (body.get("phone") or "").strip()
-    result = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.cn_send_sms(phone)
-    )
-    if "error" in result:
-        return JSONResponse(result, status_code=400)
-    return JSONResponse(result)
 
 
-@app.post("/api/setup/cn/verify-sms")
-async def setup_cn_verify_sms(request: Request):
-    import asyncio
-    body = await request.json()
-    phone = (body.get("phone") or "").strip()
-    sms_code = (body.get("sms_code") or "").strip()
-    pin = (body.get("pin") or "").strip()
-    result = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.cn_verify_sms_and_detect(phone, sms_code, pin)
-    )
-    if "error" in result:
-        return JSONResponse(result, status_code=400)
-    options = battery_options_for_build(REGION_CN).get(result["car_type"], [])
-    if len(options) == 1:
-        result["battery_kwh"] = options[0]["v"]
-        result["battery_label"] = options[0]["label"]
-    elif options:
-        result["battery_options"] = options
-    return JSONResponse(result)
 
 
-@app.post("/api/setup/cn/reauth/send-sms")
-async def setup_cn_reauth_send_sms(request: Request):
-    import asyncio
-    body = await request.json()
-    phone = (body.get("phone") or db_reader.get_account_user() or "").strip()
-    result = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.cn_send_sms(phone)
-    )
-    if "error" in result:
-        return JSONResponse(result, status_code=400)
-    return JSONResponse(result)
 
 
-@app.post("/api/setup/cn/reauth/verify-sms")
-async def setup_cn_reauth_verify_sms(request: Request):
-    import asyncio
-    body = await request.json()
-    phone = (body.get("phone") or db_reader.get_account_user() or "").strip()
-    sms_code = (body.get("sms_code") or "").strip()
-    result = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.cn_verify_sms_and_detect(phone, sms_code, "")
-    )
-    if "error" in result:
-        return JSONResponse(result, status_code=400)
-    return JSONResponse({"ok": True, "vehicles": result.get("vehicles", [])})
 
 
-@app.post("/api/setup/detect-vehicle")
-async def detect_vehicle_api(request: Request):
-    import asyncio
-    body = await request.json()
-    user = (body.get("user") or "").strip()
-    pwd  = (body.get("password") or "").strip()
-    pin  = (body.get("pin") or "").strip()
-    if not user or not pwd or not pin:
-        return JSONResponse({"error": "Missing credentials"}, status_code=400)
-    result = await asyncio.get_event_loop().run_in_executor(
-        None, lambda: command_client.detect_vehicle(user, pwd, pin)
-    )
-    if "error" in result:
-        return JSONResponse(result, status_code=400)
-    options = battery_options_for_build().get(result["car_type"], [])
-    if len(options) == 1:
-        # Single EU variant — tell the frontend to auto-set, no selector needed
-        result["battery_kwh"]   = options[0]["v"]
-        result["battery_label"] = options[0]["label"]
-    elif options:
-        result["battery_options"] = options
-    # else: unknown/non-EU model → frontend falls back to manual input
-    return JSONResponse(result)
 
 
 def apply_setup_vehicles(cars: list[dict]) -> int:
@@ -7103,111 +3592,6 @@ def apply_setup_vehicles(cars: list[dict]) -> int:
     return done
 
 
-@app.post("/setup", response_class=HTMLResponse)
-async def setup_submit(request: Request):
-    form = await request.form()
-    req_region = normalize_region(form.get("region") or get_region(db_reader.DB_PATH))
-    user     = (form.get("user", "") or "").strip()
-    pwd      = (form.get("password", "") or "").strip()
-    pin      = (form.get("pin", "") or "").strip()
-    battery  = (form.get("battery", "65.0") or "65.0").strip()
-    lang     = form.get("language", "en")
-    car_type = (form.get("car_type", "") or "").strip().upper()
-    is_reev  = "1" if form.get("is_reev") in ("1", "on", "true") else "0"
-    vin      = (form.get("vin", "") or "").strip()
-    # The zone is asked here, pre-filled with the one detected, because leaving it implicit is what
-    # cost @ghuaywen-ai 150 charges seven hours out (#181): a time you type is anchored to whatever
-    # clock Mate happens to be running on, and on a bare container that is UTC. On Home Assistant
-    # the detected value is already right and this is one more Next; on plain Docker the field reads
-    # "UTC" and says so, which is the whole point of showing it.
-    tz       = (form.get("timezone", "") or "").strip()
-
-    if req_region == REGION_CN:
-        from china_adapter import load_china_session
-        cn_sess = load_china_session(db_reader.DB_PATH)
-        if not user or cn_sess is None or not cn_sess.usable:
-            return templates.TemplateResponse(request, "setup.html", {
-                "error": "请先通过手机号和短信验证码完成登录并检测车辆。",
-                "prefill": dict(form),
-                "battery_options": battery_options_for_build("INTL"),
-                "cn_battery_options": battery_options_for_build("CN"),
-                "region": REGION_CN,
-                "tz_options": db_reader.timezone_options(),
-                "tz_detected": db_reader.detected_tz_name(),
-            }, status_code=400)
-    elif not user or not pwd or not pin:
-        t = i18n.get_t(lang)
-        _req_errors = {
-            "it": "Email, password e PIN sono obbligatori.",
-            "fr": "E-mail, mot de passe et PIN sont obligatoires.",
-            "de": "E-Mail, Passwort und PIN sind erforderlich.",
-            "zh-CN": "请输入邮箱、密码和车控 PIN 码。",
-        }
-        return templates.TemplateResponse(request, "setup.html", {
-            "error": _req_errors.get(lang, "Email, password and PIN are required."),
-            "prefill": dict(form),
-            "battery_options": battery_options_for_build("INTL"),
-            "cn_battery_options": battery_options_for_build("CN"),
-            "region": req_region,
-            "tz_options": db_reader.timezone_options(),
-            "tz_detected": db_reader.detected_tz_name(),
-        }, status_code=400)
-
-    try:
-        battery_kwh = float(battery)
-    except ValueError:
-        battery_kwh = 43.74 if (req_region == REGION_CN and car_type == "C11") else 65.0
-
-    db_reader.set_setting("region", req_region)
-    db_reader.set_setting("leapmotor_user", user)
-    if req_region == REGION_CN:
-        db_reader.set_secret("leapmotor_pass", "")
-        if not db_reader.get_setting("currency", ""):
-            db_reader.set_currency("CNY")
-        if not tz:
-            tz = "Asia/Shanghai"
-    else:
-        db_reader.set_secret("leapmotor_pass", pwd)
-    db_reader.set_setting("battery_capacity_kwh", str(battery_kwh))
-    db_reader.set_setting("is_reev", is_reev)   # REEV variant selected in the wizard → gates fuel features
-    db_reader.set_setting("language", lang if lang in ("en", "zh-CN", "it", "fr", "de", "pl", "pt-PT", "nl", "es", "cs", "hr") else "en")
-    # set_timezone validates against the tz database and falls back to Auto on anything unknown, so
-    # a tampered field cannot wedge every date render. Marked as pinned either way, so the startup
-    # migration never comes back and overwrites a fresh answer with the container's clock.
-    db_reader.set_timezone(tz or db_reader.detected_tz_name())
-    db_reader.set_setting(db_reader.TZ_PINNED_KEY, "1")
-
-    # Every car the wizard found, each with its OWN pack, range-extender answer and PIN (the PIN is
-    # set on the car, so it is only ever stored per car). The account-wide pack and range-extender
-    # values written above stay for the single-car install and as the fallback the rest of the code
-    # already knows; before this, car number two was left to the poller and took its model's default.
-    try:
-        _cars = json.loads(form.get("vehicles_json") or "[]")
-    except (TypeError, ValueError):
-        _cars = []
-    if not _cars and vin and car_type:      # one car, or a client that posts the old shape
-        _cars = [{"vin": vin, "car_type": car_type, "battery": str(battery_kwh),
-                  "is_reev": is_reev, "pin": pin}]
-    elif len(_cars) == 1:
-        if pin and not (_cars[0].get("pin") or "").strip():
-            _cars[0]["pin"] = pin
-        if form.get("battery"):
-            _cars[0]["battery"] = str(battery_kwh)
-            _cars[0]["is_reev"] = is_reev
-    apply_setup_vehicles(_cars)
-    # Only the cars found take a PIN (with none, the page has said to set it in Settings → Vehicle),
-    # and an older install-wide PIN must never come back to a car after this.
-    db_reader.set_secret("leapmotor_pin", "")
-
-    # Completing setup cancels any pending factory reset: the user has intentionally configured
-    # this install, so a stray marker (e.g. if a reset's relaunch never fired) must never wipe it.
-    db_reader.set_setting("factory_reset_pending", "0")
-    db_reader.set_setting("setup_complete", "1")
-
-    # Reset the command session so it picks up new credentials
-    command_client._session._reset()
-
-    return RedirectResponse(request.headers.get("x-ingress-path", "") + "/", status_code=303)
 
 
 def _web_listen_host() -> str:

@@ -1,3 +1,12 @@
+# Stage 1: Build LeapPulse 2.0 React + Vite static bundle on the host arch
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm ci || npm install --no-audit --no-fund
+COPY web/locales/en.json web/locales/zh-CN.json /src/web/locales/
+COPY frontend/ ./
+RUN npm run build
+
 # Builds the GHCR image (docker-publish.yml, multi-arch amd64+arm64 via buildx).
 # The HA add-on PULLS this prebuilt image, so there's no per-arch build override any more —
 # always the slim base. BUILD_FROM stays overridable for ad-hoc local builds only.
@@ -28,8 +37,10 @@ RUN pip install --no-cache-dir \
     -r /tmp/web-req.txt
 
 COPY certs/  /app/certs/
+COPY shared/ /app/shared/
 COPY poller/ /app/poller/
 COPY web/    /app/web/
+COPY --from=frontend-builder /src/web/static_v2 /app/web/static_v2
 COPY run.sh  /run.sh
 RUN chmod a+x /run.sh
 

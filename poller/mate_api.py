@@ -1,14 +1,9 @@
-"""Load the pinned API runtime from either Mate process (also frozen Desktop).
+"""Compatibility shim — single source of truth lives in shared/mate_api.py."""
+import sys as _sys
+from pathlib import Path as _Path
 
-Puts the vendored client and its runtime on the path and configures the installation's paths.
-There is one cloud client, Mate's own; nothing is chosen at startup any more.
-"""
-import sys
-from pathlib import Path
+_root = str(_Path(__file__).resolve().parent.parent)
+if _root not in _sys.path:
+    _sys.path.append(_root)
 
-ROOT = Path(__file__).resolve().parent.parent
-for directory in (ROOT / 'poller' / 'vendor', ROOT / 'poller' / 'mate_api_runtime'):
-    if str(directory) not in sys.path:
-        sys.path.insert(0, str(directory))
-from runtime_paths import configure
-configure()
+from shared.mate_api import *  # noqa: F401, F403

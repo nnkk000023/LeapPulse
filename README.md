@@ -55,8 +55,10 @@
 ## 系统架构与轮询原理
 
 ```
-零跑云端 (CN / INTL) ──► Poller (状态机与行程/充电切分) ──► 本地 SQLite (/data) ──► FastAPI + HTMX + ECharts 5 Web 座舱
+零跑云端 (CN / INTL) ──► Poller (状态机与行程/充电切分) ──► 本地 SQLite (/data) ──► FastAPI + React 19 / PWA Web 座舱
 ```
+
+> **LeapPulse 2.0 架构**：前端已全面升级为 React 19 + TypeScript + Tailwind CSS v4 + Apache ECharts 5 + Leaflet + PWA 离线应用，由 FastAPI `/api/v2/*` 与 SSE 实时流驱动；容器启动时会自动生成一次性 `<DB_PATH>.pre-v2.bak` 安全快照。
 
 - **被动轮询，不唤醒、不亏电**：LeapPulse 默认驻车每 30 秒、行驶中每 10 秒从云端读取一次状态（可在设置中调整）。车辆休眠时云端仅返回最近一帧缓存，不会主动唤醒车辆或消耗 12V 小电瓶电量；如需立即拉取，可点击左上角/顶栏的 **「立即刷新」**。
 

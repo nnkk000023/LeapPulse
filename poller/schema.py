@@ -723,6 +723,25 @@ def ensure_schema(conn) -> None:
     # a trip's ends to the lookup service until then; written once, so the two are separate from here on.
     conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('place_lookup', COALESCE("
                  "(SELECT CASE value WHEN '0' THEN '0' ELSE '1' END FROM settings WHERE key = 'auto_note'), '1'))")
+    # Consolidated web-layer tables (previously lazily created on first write in web/db_reader.py)
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS settings_audit ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, changed_at TEXT NOT NULL, key TEXT NOT NULL, "
+        "old_value TEXT, new_value TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS fuel_purchases ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER, ts TEXT NOT NULL, "
+        "liters REAL NOT NULL, price_per_l REAL NOT NULL, total_cost REAL, "
+        "fuel_before_pct REAL, note TEXT, created_at TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS fuel_detected ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER, ts TEXT NOT NULL, "
+        "ts_from TEXT NOT NULL, liters REAL NOT NULL, "
+        "fuel_before_pct REAL, fuel_after_pct REAL, "
+        "status TEXT NOT NULL DEFAULT 'pending', created_at TEXT)"
+    )
     conn.commit()
 
 

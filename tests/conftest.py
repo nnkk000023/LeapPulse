@@ -9,10 +9,10 @@ import tempfile
 import no_internet  # noqa: F401 — before web/main.py starts its threads at import
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-for _d in ("poller", "web"):
-    p = str(ROOT / _d)
+for _d in ("poller", "web", ""):
+    p = str(ROOT / _d) if _d else str(ROOT)
     if p not in sys.path:
-        sys.path.insert(0, p)
+        sys.path.insert(0, p) if _d else sys.path.append(p)
 
 # `db_reader.DB_PATH` and `Database()` default to a RELATIVE "leapmotor_mate.db", so a test that
 # forgets to point them somewhere opens whatever sits in the current directory. Running the suite
