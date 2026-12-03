@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Download, Search } from 'lucide-react';
 import { DataCalendar, type CalendarDayCell } from '@/components/calendar/DataCalendar';
 import { SectionPanel, SegmentedControl, Skeleton } from '@/design-system/ui';
+import { apiFetch } from '@/lib/apiClient';
 import { getRuntime } from '@/lib/runtime';
+import type { UnitSystem } from '@/lib/formatters';
+import {
+  PeriodStats,
+  periodRange,
+  type PeriodKey,
+} from '@/features/cockpit/components/PeriodStats';
 import {
   useJourneysSummary,
   useSearchTrips,
@@ -12,14 +20,42 @@ import {
 } from '../useJourneys';
 import type { TripListItem } from '../types';
 import { TripDetailPanel } from './TripDetailPanel';
+import { TripLedgerCard } from './TripLedgerCard';
 
+interface BootstrapMeta {
+  preferences?: { units?: UnitSystem };
+}
+
+/**
+ * Journeys page — ledger layout (LeapPulse 3.0):
+ *   1. Period statistics FIRST (below the page header): week / month /
+ *      year / total. Switching the period also drives the trip list
+ *      below into search mode with the same date range, and both are
+ *      aggregated from the same /journeys/trips endpoint — same calibre.
+ *   2. Calendar / search browsing (unchanged tools).
+ *   3. Trip list as four-layer ledger cards (schematic trajectory →
+ *      places/time → distance → energy split). Clicking a card opens
+ *      the existing trip detail, which is where the REAL map lives.
+ *
+ * The old KPI strip was removed: it read summary fields
+ * (total_trips/total_km/…) that /journeys/summary does not return
+ * (it returns count/km/avg_eff), so it rendered dashes; the period
+ * statistics above replace it with numbers that reconcile.
+ */
 export function TripsView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'zh-CN' ? 'zh-CN' : 'en';
   const summaryQuery = useJourneysSummary();
+  const bootstrap = useQuery({
+    queryKey: ['v2', 'bootstrap'],
+    queryFn: () => apiFetch<BootstrapMeta>('/bootstrap'),
+  });
+  const units: UnitSystem = bootstrap.data?.preferences?.units || 'metric';
   const todayStr = summaryQuery.data?.today || new Date().toISOString().slice(0, 10);
   const [initYear, initMonth, initDay] = todayStr.split('-').map((n) => Number(n) || 1);
 
   const [browseMode, setBrowseMode] = useState<'calendar' | 'search'>('calendar');
+  const [period, setPeriod] = useState<PeriodKey>('month');
   const [calYear, setCalYear] = useState(initYear);
   const [calMonth, setCalMonth] = useState(initMonth);
   const [selectedDay, setSelectedDay] = useState<number | null>(initDay);
@@ -80,43 +116,28 @@ export function TripsView() {
     return out;
   }, [calQuery.data?.days]);
 
-  const stats = summaryQuery.data?.summary;
+  /** Period switch → stats and list share one range + one endpoint. */
+  const handlePeriodChange = (p: PeriodKey) => {
+    setPeriod(p);
+    const range = periodRange(p);
+    setSearchFilters((f) => ({ ...f, date_from: range.from, date_to: range.to }));
+    setBrowseMode('search');
+  };
+
   const { basePath } = getRuntime();
   const exportHref = `${basePath}/api/export/trips.csv`.replace('//', '/');
 
   return (
     <div className="space-y-4">
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <SectionPanel className="!p-4">
-          <div className="text-xs text-ink-3">{t('v2_journeys_kpi_trips')}</div>
-          <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {stats?.total_trips ?? '—'}
-          </div>
-        </SectionPanel>
-        <SectionPanel className="!p-4">
-          <div className="text-xs text-ink-3">{t('v2_journeys_kpi_distance')}</div>
-          <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {stats?.total_km != null ? `${stats.total_km.toFixed(0)} km` : '—'}
-          </div>
-        </SectionPanel>
-        <SectionPanel className="!p-4">
-          <div className="text-xs text-ink-3">{t('v2_journeys_kpi_efficiency')}</div>
-          <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {stats?.avg_efficiency_kwh_100km != null
-              ? `${stats.avg_efficiency_kwh_100km.toFixed(1)} kWh/100`
-              : '—'}
-          </div>
-        </SectionPanel>
-        <SectionPanel className="!p-4">
-          <div className="text-xs text-ink-3">{t('v2_journeys_kpi_energy')}</div>
-          <div className="text-2xl font-semibold tabular-nums text-ink-1 mt-1">
-            {stats?.total_energy_kwh != null ? `${stats.total_energy_kwh.toFixed(0)} kWh` : '—'}
-          </div>
-        </SectionPanel>
-      </div>
+      {/* 1 — Period statistics on top, linked to the list below */}
+      <PeriodStats
+        units={units}
+        isReev={Boolean(summaryQuery.data?.is_reev)}
+        period={period}
+        onPeriodChange={handlePeriodChange}
+      />
 
-      {/* Toolbar */}
+      {/* 2 — Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl
           value={browseMode}
@@ -152,7 +173,7 @@ export function TripsView() {
         </a>
       </div>
 
-      {/* Master-Detail Workspace */}
+      {/* 3 — Master-Detail Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(320px,380px)_1fr] gap-4 items-start">
         <div className={`space-y-4 ${mobileShowDetail ? 'hidden lg:block' : 'block'}`}>
           {browseMode === 'calendar' ? (
@@ -214,59 +235,38 @@ export function TripsView() {
             </SectionPanel>
           )}
 
-          {/* Trip List */}
-          <SectionPanel className="!p-2">
+          {/* Trip List — four-layer ledger cards */}
+          <div className="space-y-3">
             {(browseMode === 'calendar' ? dayQuery.isLoading : searchQuery.isLoading) ? (
-              <div className="p-3 space-y-2">
-                <Skeleton className="h-14 w-full" />
-                <Skeleton className="h-14 w-full" />
-              </div>
+              <>
+                <Skeleton className="h-56 w-full" />
+                <Skeleton className="h-56 w-full" />
+              </>
             ) : trips.length === 0 ? (
-              <div className="py-10 text-center text-xs text-ink-3">
-                {t('v2_journeys_no_trips')}
-              </div>
+              <SectionPanel className="!p-4">
+                <div className="py-10 text-center text-xs text-ink-3">
+                  {t('v2_journeys_no_trips')}
+                </div>
+              </SectionPanel>
             ) : (
-              <div className="divide-y divide-border-subtle">
-                {trips.map((trip) => {
-                  const active = trip.id === selectedTripId;
-                  return (
-                    <button
-                      key={trip.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedTripId(trip.id);
-                        setMobileShowDetail(true);
-                      }}
-                      className={`w-full text-left px-3 py-3 rounded-xl transition-colors cursor-pointer ${
-                        active ? 'bg-brand-soft/60' : 'hover:bg-subtle'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-ink-1 truncate">
-                          {trip.start_place || t('v2_journeys_unknown_place')} →{' '}
-                          {trip.end_place || t('v2_journeys_unknown_place')}
-                        </span>
-                        <span className="text-xs font-semibold tabular-nums text-brand shrink-0">
-                          {trip.distance_km != null ? `${trip.distance_km.toFixed(1)} km` : '—'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-ink-3 tabular-nums">
-                        <span>{trip.started_at?.slice(0, 16).replace('T', ' ')}</span>
-                        <span>
-                          {trip.efficiency_kwh_100km != null
-                            ? `${trip.efficiency_kwh_100km.toFixed(1)} kWh/100`
-                            : '—'}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              trips.map((trip) => (
+                <TripLedgerCard
+                  key={trip.id}
+                  trip={trip}
+                  units={units}
+                  lang={lang}
+                  selected={trip.id === selectedTripId}
+                  onSelect={(tr) => {
+                    setSelectedTripId(tr.id);
+                    setMobileShowDetail(true);
+                  }}
+                />
+              ))
             )}
-          </SectionPanel>
+          </div>
         </div>
 
-        {/* Detail Pane */}
+        {/* Detail Pane — existing detail, incl. the real route map */}
         <div className={`${mobileShowDetail ? 'block' : 'hidden lg:block'}`}>
           {selectedTripId != null ? (
             <TripDetailPanel

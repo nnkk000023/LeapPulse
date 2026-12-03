@@ -65,8 +65,8 @@ function ChargeDetailDrawer({
         type: 'line',
         showSymbol: false,
         smooth: true,
-        lineStyle: { width: 2.2, color: '#0D9488' },
-        itemStyle: { color: '#0D9488' },
+        lineStyle: { width: 2.2, color: '#2563eb' },
+        itemStyle: { color: '#2563eb' },
         data: c.power,
       },
       {
@@ -321,7 +321,7 @@ export function ChargesView({ summary }: { summary: EnergySummaryResponse }) {
             {
               name: 'AC',
               value: summary.ac_dc.ac_kwh ?? 0,
-              itemStyle: { color: '#0D9488' },
+              itemStyle: { color: '#2563eb' },
             },
             {
               name: 'DC',

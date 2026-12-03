@@ -26,6 +26,8 @@ export interface ChargeItem {
   started_at: string;
   ended_at?: string | null;
   energy_added_kwh?: number | null;
+  duration_min?: number | null;
+  max_power_kw?: number | null;
   gross_kwh?: number | null;
   solar_kwh?: number | null;
   ac_energy_kwh?: number | null;

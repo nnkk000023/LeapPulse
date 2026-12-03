@@ -83,9 +83,27 @@ export function usePeriodTrips(period: PeriodKey) {
   });
 }
 
-export function PeriodStats({ units, isReev }: { units: UnitSystem; isReev: boolean }) {
+export function PeriodStats({
+  units,
+  isReev,
+  period: periodProp,
+  onPeriodChange,
+}: {
+  units: UnitSystem;
+  isReev: boolean;
+  /** Optional controlled mode (Journeys page links the period to its trip
+   *  list below, same range + same endpoint = same calibre). The overview
+   *  uses the uncontrolled default. */
+  period?: PeriodKey;
+  onPeriodChange?: (p: PeriodKey) => void;
+}) {
   const { t } = useTranslation();
-  const [period, setPeriod] = useState<PeriodKey>('month');
+  const [internalPeriod, setInternalPeriod] = useState<PeriodKey>('month');
+  const period = periodProp ?? internalPeriod;
+  const setPeriod = (p: PeriodKey) => {
+    setInternalPeriod(p);
+    onPeriodChange?.(p);
+  };
   const query = usePeriodTrips(period);
   const agg = useMemo(
     () => (query.data ? aggregateTrips(query.data.trips) : null),
