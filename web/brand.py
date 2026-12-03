@@ -28,7 +28,7 @@ UPSTREAM_CREDITS = (
     {
         "name": "MiRaToo/LeapMore",
         "url": "https://github.com/MiRaToo/LeapMore",
-        "license": "MIT",
+        "license": "GPL-3.0",
         "role_key": "about_credit_leapmore",
         "role_fallback": "China model battery specifications & UX inspiration",
     },

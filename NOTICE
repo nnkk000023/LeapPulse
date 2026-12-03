@@ -3,7 +3,7 @@ Copyright (C) 2026 LeapPulse Contributors
 License: GNU Affero General Public License v3.0 (AGPL-3.0) — see LICENSE.
 
 This project is a modified and rebranded derivative work based on open-source
-projects under AGPL-3.0 / MIT licenses:
+projects under AGPL-3.0 / GPL-3.0 licenses:
 
 1. ProtossBlaster/leapmotor-mate (https://github.com/ProtossBlaster/leapmotor-mate)
    License: GNU AGPL-3.0
@@ -16,7 +16,7 @@ projects under AGPL-3.0 / MIT licenses:
          crypto & SMS authentication reference.
 
 3. MiRaToo/LeapMore (https://github.com/MiRaToo/LeapMore)
-   License: MIT
+   License: GNU GPL-3.0
    Role: Mainland China Leapmotor model battery pack specifications and UX
          reference.
 
@@ -26,6 +26,11 @@ Summary of Modifications (2026):
 - Rebranded application UI, PWA assets, and update checks to LeapPulse (零脉).
 - Redesigned the frontend into a Light-First Bento Card system using precompiled
   CSS, local Lucide vector icons, and Apache ECharts 5 data visualizations.
+- v3.0.0 (2026-12): rebuilt the frontend as a React 19 + TypeScript SPA over the
+  FastAPI /api/v2 contract, organised as a five-area "clear ledger" product
+  (Overview / Trips / Energy / Vehicle / Control) with a weather-stage overview,
+  per-trip and per-charge ledgers, and a unified design language (neutral grey
+  surfaces, tabular numerals, blue = electricity, orange = fuel).
 
 In accordance with GNU AGPL-3.0 Sections 5 and 13, complete corresponding source
 code and modification notices are made available via the project repository

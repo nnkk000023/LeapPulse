@@ -6,6 +6,8 @@ import pathlib
 import sys
 import tempfile
 
+import pytest
+
 import no_internet  # noqa: F401 — before web/main.py starts its threads at import
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -44,3 +46,64 @@ def pytest_sessionstart(session):
 # written. A test compares against this: the suite must leave every one of them untouched, because
 # one of them might be somebody's real data.
 DB_FILES_AT_START = {p.name: p.stat().st_mtime for p in ROOT.glob("*.db")}
+
+
+@pytest.fixture(autouse=True)
+def _restore_session_identity_settings():
+    """Keep the session identity settings from leaking between tests.
+
+    The API v2 phase tests complete setup (region=CN) and select a vehicle
+    against the shared session database and never undo it. Two persisted
+    settings steer code far beyond those tests:
+
+    - `region`: `region.get_region()` reads it, so later tests that interpret
+      vehicle signals without naming a region (poller/charge_signals.py)
+      silently switch to CN semantics.
+    - `active_vehicle_vin`: `db_reader._current_vehicle_id()` scopes reads
+      by it, so later tests querying their own fixture databases through
+      db_reader helpers filter by a vehicle that is not in them.
+
+    Snapshot both rows before each test and put them back afterwards; tests
+    that set them for themselves are unaffected.
+    """
+    import sqlite3
+
+    keys = ("region", "active_vehicle_vin")
+    path = os.environ.get("DB_PATH")
+
+    def _read():
+        found = {}
+        if not path or not os.path.exists(path):
+            return found
+        try:
+            conn = sqlite3.connect(path, timeout=5)
+            try:
+                for key in keys:
+                    row = conn.execute(
+                        "SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+                    found[key] = row[0] if row else None
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001 — no DB / no settings table yet
+            pass
+        return found
+
+    before = _read()
+    yield
+    if not path or not os.path.exists(path):
+        return
+    try:
+        conn = sqlite3.connect(path, timeout=5)
+        try:
+            for key in keys:
+                if before.get(key) is None:
+                    conn.execute("DELETE FROM settings WHERE key=?", (key,))
+                else:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                        (key, before[key]))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 — a test may have removed the DB entirely
+        pass
