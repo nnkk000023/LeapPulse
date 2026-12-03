@@ -4,6 +4,7 @@ import type { EChartsCoreOption } from 'echarts/core';
 import { SectionPanel, Skeleton } from '@/design-system/ui';
 import { useMonthlyReport, useStatistics } from '../useVehicle';
 import { currencySymbol } from '../types';
+import { normalizeTrack } from '@/features/journeys/normalize';
 
 const EChartsWrapper = React.lazy(() => import('@/components/charts/EChartsWrapper'));
 const RouteMapCanvas = React.lazy(() => import('@/components/automotive/RouteMapCanvas'));
@@ -111,9 +112,11 @@ export function StatisticsReportView() {
   const sym = currencySymbol(currency);
   const rep = reportQuery.data?.report;
   const cur = rep?.cur;
-  const trackSegments = (reportQuery.data?.track || []).map((seg) =>
-    seg.map((pt): [number, number] => (Array.isArray(pt) ? [pt[0], pt[1]] : [pt.lat, pt.lon])),
-  );
+  // The report track arrives in the same chunked {points, gap} wire
+  // shape as the journeys footprint track — normalize it the same way
+  // (the old inline mapping produced [undefined, undefined] points and
+  // Leaflet threw, white-screening the page).
+  const trackSegments = normalizeTrack(reportQuery.data?.track);
 
   return (
     <div className="space-y-4">

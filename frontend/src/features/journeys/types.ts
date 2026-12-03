@@ -110,7 +110,9 @@ export interface TripsCalendarResponse {
 }
 
 export interface ChargingStationMarker {
-  id?: number;
+  /** Numeric id on some backends; the map endpoint keys stations by a
+   *  "lat,lon" string instead (see normalize.ts). */
+  id?: number | string;
   name?: string | null;
   lat: number;
   lon: number;

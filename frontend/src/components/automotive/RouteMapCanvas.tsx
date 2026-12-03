@@ -35,21 +35,24 @@ function projectPoint(lat: number, lon: number, isChina: boolean): [number, numb
 function carIcon(): L.DivIcon {
   return L.divIcon({
     className: 'lp-car-marker',
-    html: `<div style="width:18px;height:18px;border-radius:9999px;background:#0D9488;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(13,148,136,0.55);"></div>`,
+    html: `<div style="width:18px;height:18px;border-radius:9999px;background:#2563EB;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(37,99,235,0.55);"></div>`,
     iconSize: [18, 18],
     iconAnchor: [9, 9],
   });
 }
 
 function pinIcon(kind: 'destination' | 'charger' | 'place', selected?: boolean): L.DivIcon {
+  // Ledger palette only: EV blue for charging, ink for destination,
+  // neutral grey for places. (Fuel orange / EV blue are energy-only
+  // semantics; the old 2.0 teal is retired.)
   const bg =
     kind === 'destination'
-      ? '#EA580C'
+      ? '#111827'
       : kind === 'place'
-        ? '#6366F1'
+        ? '#6B7280'
         : selected
-          ? '#0D9488'
-          : '#0284C7';
+          ? '#1E40AF'
+          : '#2563EB';
   const size = selected ? 18 : kind === 'place' ? 12 : 14;
   return L.divIcon({
     className: 'lp-poi-marker',
@@ -74,7 +77,7 @@ export function RouteMapCanvas({
   trackSegments,
   markers = [],
   highlightPoint = null,
-  trackColor = '#0D9488',
+  trackColor = '#2563EB',
   trackOpacity = 0.85,
   trackWeight = 3.5,
   onSelectMarker,
@@ -156,23 +159,42 @@ export function RouteMapCanvas({
     if (trackSegments && trackSegments.length > 0) {
       for (const seg of trackSegments) {
         if (!seg.length) continue;
-        const pts = seg.map(([la, lo]) => projectPoint(la, lo, isChina));
-        L.polyline(pts, {
-          color: trackColor,
-          weight: trackWeight,
-          opacity: trackOpacity,
-        }).addTo(group);
+        // Drop non-finite coordinates: a single bad point makes Leaflet
+        // throw "Invalid LatLng object" and white-screens the page.
+        const pts = seg
+          .filter(
+            ([la, lo]) =>
+              typeof la === 'number' &&
+              typeof lo === 'number' &&
+              Number.isFinite(la) &&
+              Number.isFinite(lo),
+          )
+          .map(([la, lo]) => projectPoint(la, lo, isChina));
+        if (pts.length >= 2) {
+          L.polyline(pts, {
+            color: trackColor,
+            weight: trackWeight,
+            opacity: trackOpacity,
+          }).addTo(group);
+        }
         for (const p of pts) bounds.push(p);
       }
     }
 
-    if (carPosition && carPosition.lat != null && carPosition.lon != null) {
+    if (
+      carPosition &&
+      carPosition.lat != null &&
+      carPosition.lon != null &&
+      Number.isFinite(carPosition.lat) &&
+      Number.isFinite(carPosition.lon)
+    ) {
       const pt = projectPoint(carPosition.lat, carPosition.lon, isChina);
       L.marker(pt, { icon: carIcon() }).addTo(group);
       bounds.push(pt);
     }
 
     for (const m of markers) {
+      if (!Number.isFinite(m.lat) || !Number.isFinite(m.lon)) continue;
       const pt = projectPoint(m.lat, m.lon, isChina);
       const marker = L.marker(pt, {
         icon: m.kind === 'car' ? carIcon() : pinIcon(m.kind || 'charger', m.selected),

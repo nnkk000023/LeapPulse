@@ -92,13 +92,13 @@ export function TripDetailPanel({
       {
         key: 'speed',
         name: t('v2_journeys_metric_speed'),
-        color: '#0D9488',
+        color: '#111827',
         data: positions.map((p) => (p.speed != null ? Number(p.speed) : null)),
       },
       {
         key: 'power',
         name: t('v2_journeys_metric_power'),
-        color: '#F59E0B',
+        color: '#2563EB',
         data: positions.map((p) => (p.power != null ? Number(p.power) : null)),
       },
       {
@@ -110,13 +110,13 @@ export function TripDetailPanel({
       {
         key: 'elevation',
         name: t('v2_journeys_metric_elev'),
-        color: '#6366F1',
+        color: '#6B7280',
         data: positions.map((p) => (p.elevation_m != null ? Number(p.elevation_m) : null)),
       },
       {
         key: 'temp',
         name: t('v2_journeys_metric_temp'),
-        color: '#EC4899',
+        color: '#D97706',
         data: positions.map((p) => (p.outside_temp != null ? Number(p.outside_temp) : null)),
       },
     ];

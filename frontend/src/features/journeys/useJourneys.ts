@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/apiClient';
+import { normalizeFootprintMap, normalizeTripDetail } from './normalize';
 import type {
   EventsResponse,
   FootprintMapResponse,
@@ -79,7 +80,8 @@ export function useSearchTrips(
 export function useTripDetail(tripId: number | null) {
   return useQuery({
     queryKey: ['v2', 'journeys', 'trip', tripId],
-    queryFn: () => apiFetch<TripDetailResponse>(`/journeys/trips/${tripId}`),
+    queryFn: async () =>
+      normalizeTripDetail(await apiFetch<TripDetailResponse>(`/journeys/trips/${tripId}`)),
     enabled: tripId != null,
   });
 }
@@ -101,9 +103,11 @@ export function useFootprintMap(
 ) {
   return useQuery({
     queryKey: ['v2', 'journeys', 'map', opts],
-    queryFn: () =>
-      apiFetch<FootprintMapResponse>(
-        `/journeys/map?max_trips=${opts.maxTrips}&top_n=${opts.topN}&min_sessions=${opts.minSessions}`,
+    queryFn: async () =>
+      normalizeFootprintMap(
+        await apiFetch<FootprintMapResponse>(
+          `/journeys/map?max_trips=${opts.maxTrips}&top_n=${opts.topN}&min_sessions=${opts.minSessions}`,
+        ),
       ),
     enabled,
   });
