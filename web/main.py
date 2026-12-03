@@ -555,6 +555,7 @@ async def setup_check(request: Request, call_next):
         or (path.startswith("/v2/workbox-") and path.endswith(".js"))
         or path.startswith("/assets/")
         or path.startswith("/icons/")
+        or path.startswith("/vehicle/")
         or path in ("/manifest.webmanifest", "/sw.js")
         or (path.startswith("/workbox-") and path.endswith(".js"))
         or path.startswith("/login")
@@ -562,6 +563,7 @@ async def setup_check(request: Request, call_next):
         if _ui_mode() == "v2" and request.method == "GET" and (
             path in ("/manifest.webmanifest", "/sw.js")
             or path.startswith("/icons/")
+            or path.startswith("/vehicle/")
             or (path.startswith("/workbox-") and path.endswith(".js"))
         ):
             static_resp = _serve_v2_static_file(path.lstrip("/"))

@@ -4,7 +4,8 @@ import { CloudLightning, CloudRain, MapPin, Rotate3d, Sun } from 'lucide-react';
 import { SegmentedControl } from '@/design-system/ui';
 import { convertDist, distUnit, formatNumber, formatTemp, type UnitSystem } from '@/lib/formatters';
 import { getRuntime } from '@/lib/runtime';
-import { VEHICLE_MODEL } from '../vehicleModel';
+import type { StageCarView } from '../vehicleModel';
+import { LayeredCar2D } from './LayeredCar2D';
 import { previewWeather, WEATHER_CONDITIONS, type WeatherCondition } from '../weather';
 import type { CockpitStatus, CockpitVehicle } from '../types';
 
@@ -13,11 +14,14 @@ import type { CockpitStatus, CockpitVehicle } from '../types';
  *
  * - Occupies roughly the top 40% of the first screen; the vehicle is the
  *   visual subject in the centre, weather is ONLY a background layer.
- * - The car can be dragged (mouse / touch) to rotate. Until a real GLB is
- *   plugged into VEHICLE_MODEL (see vehicleModel.ts), this is a multi-view
- *   PLACEHOLDER built from the single /api/car-picture image: yaw sectors
- *   switch the view label and mirror/tilt the image. It is not a 3D model
- *   and the UI never claims otherwise (drag hint + view label only).
+ * - The car can be dragged (mouse / touch). It is the 2.5D layered
+ *   image set from Alan's lingpaozhikong-ios repo (see vehicleModel.ts
+ *   and LayeredCar2D.tsx): hero view = layered parallax + tilt/mirror
+ *   over the old sector logic; top view = true 2D in-plane rotation
+ *   with the lights-glow fx layer. It is not a 3D model and the UI
+ *   never claims otherwise (drag hint + view label only). If the
+ *   layered assets fail to load, the stage falls back to the previous
+ *   /api/car-picture image, then to the SVG silhouette.
  * - Weather is in preview mode (see weather.ts TODO): sunny / rain / storm
  *   can be switched manually; temperature is the car's real outside_temp.
  * - The translucent bar at the bottom pins the three headline numbers:
@@ -48,6 +52,8 @@ export function WeatherStage({ vehicle, status, units, positionLabel }: WeatherS
   const [angle, setAngle] = useState(32); // start at a flattering front-side view
   const [dragging, setDragging] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [carView, setCarView] = useState<StageCarView>('hero');
+  const [assetFailed, setAssetFailed] = useState(false);
   const dragRef = useRef<{ x: number; angle: number } | null>(null);
   const lastInteractRef = useRef(0);
 
@@ -66,7 +72,7 @@ export function WeatherStage({ vehicle, status, units, positionLabel }: WeatherS
   const { apiBase } = getRuntime();
   const picBase = apiBase.replace(/\/api\/v2$/, '/api/car-picture');
   const picUrl = vehicle?.vin ? `${picBase}?vin=${encodeURIComponent(vehicle.vin)}` : '';
-  const showPic = Boolean(picUrl) && !imgFailed && !VEHICLE_MODEL.glbUrl;
+  const showPic = Boolean(picUrl) && !imgFailed && assetFailed;
 
   const sector = Math.round((((angle % 360) + 360) % 360) / 45) % 8;
   const mirrored = sector >= 3 && sector <= 5; // opposite flank / rear sectors
@@ -174,10 +180,14 @@ export function WeatherStage({ vehicle, status, units, positionLabel }: WeatherS
         onPointerCancel={endDrag}
         onPointerLeave={endDrag}
       >
-        {VEHICLE_MODEL.glbUrl ? (
-          /* TODO(3d-model): render the GLB viewer here (model-viewer / three.js)
-             using VEHICLE_MODEL.glbUrl — same drag-orbit contract as below. */
-          <div className="text-sm text-white/90">{t('lp3_model_loading')}</div>
+        {!assetFailed ? (
+          <LayeredCar2D
+            view={carView}
+            angle={angle}
+            condition={condition}
+            alt={vehicle?.car_type || ''}
+            onAssetError={() => setAssetFailed(true)}
+          />
         ) : showPic ? (
           <img
             src={picUrl}
@@ -203,10 +213,24 @@ export function WeatherStage({ vehicle, status, units, positionLabel }: WeatherS
         <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-[11px] font-medium text-white/85 pointer-events-none">
           <Rotate3d className="w-3.5 h-3.5" strokeWidth={1.75} />
           <span>
-            {t('lp3_drag_rotate')} · {t(VIEW_SECTORS[sector])} ·{' '}
+            {t('lp3_drag_rotate')} ·{' '}
+            {carView === 'top' ? t('lp3_view_top') : t(VIEW_SECTORS[sector])} ·{' '}
             <span className="lp-num">{Math.round(((angle % 360) + 360) % 360)}°</span>
           </span>
         </div>
+      </div>
+
+      {/* ── 2.5D view switch: hero (parallax layers) / top (2D rotation) ── */}
+      <div className="relative z-10 flex justify-end px-4 sm:px-5 -mt-1 mb-1">
+        <SegmentedControl<StageCarView>
+          size="sm"
+          value={carView}
+          onChange={setCarView}
+          options={[
+            { value: 'hero', label: t('lp3_view_hero') },
+            { value: 'top', label: t('lp3_view_top') },
+          ]}
+        />
       </div>
 
       {/* ── Bottom: translucent headline bar (EV blue / fuel orange) ── */}
