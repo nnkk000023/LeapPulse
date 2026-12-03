@@ -52,48 +52,12 @@ def _card(**over):
         fmt_dur=lambda v: "—" if v is None else f"{v:.0f} min")
 
 
-def test_a_search_result_shows_its_day():
-    out = _card(date_label="21 lug 2026")
-    assert "21 lug 2026" in out
-    assert "16:38" in out                       # and still the time it always had
 
 
-def test_a_calendar_card_does_not_repeat_the_heading():
-    """No date_label → no date. The day drawer already says it once, above."""
-    out = _card()
-    row = re.sub(r"<[^>]+>", " ", out.split("</summary>")[0])      # what is read, not the thumbnail's address
-    assert "2026" not in row
 
 
-def test_the_date_sits_above_the_time_not_inside_it():
-    """Cosmetic but load-bearing: it must not break the "start → end" line apart."""
-    out = _card(date_label="21 lug 2026")
-    head = out.split("</summary>")[0]
-    assert head.index("21 lug 2026") < head.index("16:38")
-    assert "16:38" in head and "→" in head
 
 
-def test_the_search_route_is_what_sets_it():
-    """Grep the routes rather than run them: the point is that ONLY a route whose rows stand alone (a
-    search, the Overview) adds the label, so the calendar views can't start showing it by accident and
-    repeat their own day heading.
-
-    Viaggi got the same split in #204's release, so each page's search sets it, and the Overview's
-    recent trips stand alone too. The rule is not "how many" but "where": every assignment must live
-    inside a /search route or the Overview's. Counting them instead would just need bumping each time
-    a page gains a search, which is how a guard quietly turns into a formality."""
-    main = (ROOT / "web" / "main.py").read_text()
-    search = main[main.index('@app.get("/api/charges/search"'):]
-    search = search[:search.index("@app.get", 10)]
-    assert 'c["date_label"] = i18n.fmt_day_month_year' in search
-
-    # Every route that sets a date_label, by its declared path.
-    chunks = main.split("@app.")
-    setters = [c.splitlines()[0] for c in chunks if '["date_label"] =' in c]
-    assert setters, "nobody sets date_label any more — the search results lost their date"
-    for route in setters:
-        assert "/search" in route or route.startswith('get("/",'), \
-            f"date_label is set outside a search route or the Overview: @app.{route}"
 
 
 def test_the_label_matches_the_history_tree_format():

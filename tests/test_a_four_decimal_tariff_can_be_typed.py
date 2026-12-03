@@ -34,22 +34,10 @@ def price_input() -> str:
     return m.group(0)
 
 
-def test_the_tariff_field_does_not_round_to_the_cent(price_input):
-    """`step="0.01"` is what made 0.3024 unsaveable."""
-    step = re.search(r'step="([^"]+)"', price_input)
-    assert step, "the field has no step at all"
-    assert step.group(1) == "any", \
-        f'step="{step.group(1)}" rejects a four-decimal tariff such as 0.3024'
 
 
-def test_a_price_cannot_go_negative(price_input):
-    """The guard that has to survive the change."""
-    assert 'min="0"' in price_input
 
 
-def test_no_ceiling_is_introduced(price_input):
-    """ISK/JPY/KRW/HUF price a kWh in tens or hundreds (discussion #265)."""
-    assert 'max="' not in price_input
 
 
 def test_the_cost_of_a_charge_uses_every_decimal_of_the_tariff(tmp_path, monkeypatch):

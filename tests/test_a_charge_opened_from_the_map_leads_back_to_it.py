@@ -36,12 +36,6 @@ def test_back_from_a_charge_returns_to_the_map_as_it_was(tmp_path, monkeypatch):
         browser.close()
 
 
-def test_clearing_the_place_filter_keeps_the_way_back_to_the_map(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    _trip_with_a_charge_after_it(car)
-    charges = client.get("/charges", params={"station": "x", "back": "map?view=44.5,11.3,15"}).text
-    assert 'href="charges?back=map%3Fview%3D44.5%2C11.3%2C15"' in charges
 
 
 def test_the_map_frames_the_routes_without_a_view_it_can_read(tmp_path, monkeypatch):

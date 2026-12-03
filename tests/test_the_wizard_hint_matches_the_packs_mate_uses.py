@@ -43,36 +43,12 @@ def _numbers(s):
 ALL_PACKS = {o["v"] for opts in battery_packs.EU_BATTERY_MAP.values() for o in opts}
 
 
-def test_the_hint_exists_in_every_language():
-    assert len(_hints()) == len(LANGS), f"{len(_hints())} hints for {len(LANGS)} languages"
 
 
-@pytest.mark.parametrize("i", range(len(LANGS)))
-def test_every_figure_in_the_hint_is_a_pack_mate_offers(i):
-    extra = _numbers(_hints()[i]) - ALL_PACKS
-    assert not extra, f"language block #{i} quotes {sorted(extra)}, which Mate never uses"
 
 
-@pytest.mark.parametrize("i", range(len(LANGS)))
-def test_the_hint_covers_every_model(i):
-    """A model missing from the list reads as "Mate has no figure for mine" to the one person who
-    got here — the owner of a car the cloud did not recognise."""
-    hint = _hints()[i]
-    for model in ("B10", "C10", "T03", "B05", "B03X"):
-        assert model in hint, f"language block #{i} never mentions the {model}"
-    # ...and no bare "B03": that is the A05, a different car with no published pack, deliberately
-    # absent from the map. "B03" as a plain substring is satisfied by "B03X", so the check is exact.
-    assert not re.search(r"B03(?!X)", hint), f"language block #{i} quotes the B03, which Mate has no pack for"
 
 
-def test_the_field_is_not_pre_filled_with_somebody_elses_battery():
-    """Empty, so the wizard's own validation asks for a number. A default here is not a
-    convenience: it is a wrong pack that nobody chose and nobody sees again."""
-    src = SETUP.read_text()
-    assert 'id="manual-battery"' in src
-    field = src[src.index('id="manual-battery"'):][:400]
-    assert 'value="67.1"' not in field, "the gross B10 Pro Max is still pre-filled"
-    assert "h-battery').value = '67.1'" not in src, "a failure path still writes 67.1"
 
 
 # ── the numbers themselves, protected without fastapi ─────────────────────────

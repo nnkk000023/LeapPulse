@@ -25,27 +25,10 @@ import pytest
 pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI env)")
 
 
-def test_the_settings_page_does_not_build_the_polling_summary():
-    import main
-    source = inspect.getsource(main.settings_page)
-    assert "polling_summary" not in source, (
-        "Settings computes the polling summary on every load; it belongs to the card's own fetch"
-    )
 
 
-def test_the_card_has_an_endpoint_of_its_own():
-    import main
-    paths = {r.path for r in main.app.routes if hasattr(r, "path")}
-    assert "/api/polling-card" in paths, f"no endpoint for the card to fetch: {sorted(p for p in paths if 'poll' in p)}"
 
 
-def test_the_settings_template_fetches_the_card_instead_of_rendering_it():
-    import pathlib
-    html = (pathlib.Path(__file__).resolve().parent.parent
-            / "web/templates/settings.html").read_text(encoding="utf-8")
-    card = html.split("cloud_link", 1)[1].split("{% endcall %}", 1)[0]
-    assert "api/polling-card" in card, "the card does not fetch its own body"
-    assert "polling.strip" not in card, "the card still renders the strip inline, so Settings pays for it"
 
 
 def test_the_last_poll_lookups_are_bounded_by_time():

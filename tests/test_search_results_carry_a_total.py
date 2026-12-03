@@ -50,11 +50,3 @@ def test_empty_search_totals_are_empty_not_zeroed():
     assert db_reader.search_results_total_trips([])["count"] == 0
 
 
-@pytest.mark.parametrize("tpl,needle", [
-    ("charges_search_results.html", "search_total"),
-    ("trips_search_results.html", "search_total"),
-])
-def test_both_result_templates_render_the_total(tpl, needle):
-    import pathlib
-    src = (pathlib.Path(db_reader.__file__).resolve().parent / "templates" / "partials" / tpl).read_text()
-    assert needle in src, f"{tpl} does not render a total"

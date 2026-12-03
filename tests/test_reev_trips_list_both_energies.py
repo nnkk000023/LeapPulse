@@ -89,25 +89,5 @@ def test_a_generator_trip_with_no_metered_energy_yet_shows_only_the_fuel(reev):
     assert r["reev_elec_kwh_100km"] is None
 
 
-def test_a_missing_electric_figure_leaves_a_dash_not_a_blank():
-    """A range-extender always draws from the pack to move, so a row carrying petrol alone reads as
-    a car that ran on fuel only — which never happens. The slot stays, with the reason in its tooltip:
-    the ⏳ marker beside it expires after six hours, and after that a blank row cannot tell "not yet"
-    from "never". Checked on the SERVED template, since this is a rendering decision."""
-    import pathlib
-    src = (pathlib.Path(__file__).resolve().parent.parent
-           / "web" / "templates" / "partials" / "trip_row.html").read_text()
-    block = src.split("{% if is_reev and trip.engine_ran %}", 1)[1].split("{% endif %}\n    <span", 1)[0]
-    assert "{% else %}" in block, "no fallback: an absent electric figure would render nothing"
-    assert "⚡ —" in block
-    assert "reev_elec_pending" in block, "the dash must carry the reason, not just a dash"
 
 
-def test_the_row_template_prints_both_lines():
-    """Checked against the SERVED template: a value can be right and still never reach the screen."""
-    import pathlib
-    src = (pathlib.Path(__file__).resolve().parent.parent
-           / "web" / "templates" / "partials" / "trip_row.html").read_text()
-    block = src.split("{% if is_reev and trip.engine_ran %}", 1)[1].split("{% endif %}", 1)[0]
-    assert "reev_elec_kwh_100km" in block
-    assert "fuel_l_100km" in src

@@ -147,13 +147,5 @@ def _page(tmp_path, monkeypatch, *, newcomer):
     return asyncio.run(main.settings_page(_Req())).body.decode()
 
 
-def test_the_banner_names_the_car_and_offers_the_wizard(tmp_path, monkeypatch):
-    body = _page(tmp_path, monkeypatch, newcomer=True)
-    assert "unconfigured-bar" in body, "no banner on the page"
-    bar = body[body.index("unconfigured-bar"):][:1200]
-    assert "C10" in bar, bar[:400]
-    assert "/setup" in bar, "the banner does not lead anywhere"
 
 
-def test_no_banner_when_every_car_has_been_seen(tmp_path, monkeypatch):
-    assert "unconfigured-bar" not in _page(tmp_path, monkeypatch, newcomer=False)

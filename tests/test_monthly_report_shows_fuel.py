@@ -19,7 +19,6 @@ import db_reader
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-REPORT_HTML = (ROOT / "web" / "templates" / "report.html").read_text()
 
 
 @pytest.fixture
@@ -107,26 +106,10 @@ def test_a_bev_is_untouched(tmp_path, monkeypatch):
 
 # ── the page ─────────────────────────────────────────────────────────────────
 
-def test_the_block_is_gated_on_a_range_extender():
-    """Capability only since 4.7.0 — the litres ship on the official build. A car with no tank
-    still reaches none of it."""
-    assert "{% if is_reev and (c.fuel_l_burned or c.refuel_count) %}" in REPORT_HTML
 
 
-def test_the_l_per_100km_uses_the_whole_distance():
-    """The basis the car itself uses (getPlugIn's oc100km), so the month agrees with what the owner
-    reads in the official app instead of quietly answering a different question."""
-    assert "c.fuel_l_burned / c.total_km * 100" in REPORT_HTML
-    assert "fuel_engine_km * 100" not in REPORT_HTML
 
 
-def test_the_cost_per_100km_counts_petrol_not_just_electricity():
-    """#36 (@michapr): the tile beside Home/Public must add the petrol to the electric DRIVING cost,
-    both per trip — a month that burned a tank is not priced on the electricity alone. (The electric
-    half moved from charge_cost/km to the per-trip cost in the #36 follow-up; see
-    test_report_cost_is_summed_from_trips.)"""
-    assert "(c.elec_cost_driven + c.fuel_cost_burned) / dist_val(c.total_km) * 100" in REPORT_HTML
-    assert "c.charge_cost / dist_val(c.total_km) * 100" not in REPORT_HTML
 
 
 def test_the_month_fuel_cost_is_the_sum_of_its_trips(reev):

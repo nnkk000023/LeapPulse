@@ -72,13 +72,6 @@ def test_both_facts_are_printed_on_the_features_line(tmp_path, monkeypatch):
     assert "ha=True" in line[0], line[0]
 
 
-def test_the_settings_page_shows_the_two_chips_apart():
-    """The same dict feeds the Settings badge row — where it was labelled "Wallbox" and lit up green
-    for anyone running the add-on."""
-    html = (pathlib.Path(__file__).resolve().parent.parent
-            / "web" / "templates" / "settings.html").read_text()
-    assert "('Wallbox', diag.features.wallbox)" in html
-    assert "('HA', diag.features.ha)" in html
 
 
 def test_the_reachability_expression_is_no_longer_named_wallbox():

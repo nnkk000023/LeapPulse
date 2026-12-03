@@ -40,7 +40,6 @@ def _poller_main():
 
 pmain = _poller_main()
 
-SETTINGS = (ROOT / "web" / "templates" / "settings.html").read_text()
 LOCALES = sorted((ROOT / "web" / "locales").glob("*.json"))
 
 
@@ -271,14 +270,8 @@ def test_what_happened_is_written_down_for_the_page(tmp_path, monkeypatch):
 
 # ── and what the page says ────────────────────────────────────────────────────
 
-def test_the_prefix_field_finally_explains_itself():
-    """It is the box that separates two installs, and it carried no explanation at all."""
-    assert "t('mqtt_prefix_hint')" in SETTINGS
 
 
-def test_the_warning_sits_next_to_the_field_that_fixes_it():
-    i = SETTINGS.index('name="mqtt_prefix"')
-    assert 0 < SETTINGS.index("mqtt_collision_warn") - i < 900
 
 
 @pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)

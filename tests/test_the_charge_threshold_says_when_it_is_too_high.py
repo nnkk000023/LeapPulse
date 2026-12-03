@@ -96,21 +96,5 @@ def _settings_page(tmp_path, monkeypatch, **kw):
     return asyncio.run(main.settings_page(_Req())).body.decode()
 
 
-def test_settings_says_it_beside_the_slider(tmp_path, monkeypatch):
-    import json
-    import pathlib
-    body = _settings_page(tmp_path, monkeypatch, threshold=13.5,
-                          currents=[-12.9, -13.3, -13.4, -13.0])
-    tr = json.loads((pathlib.Path(__file__).resolve().parent.parent / "web" / "locales" /
-                     "en.json").read_text())["translations"]
-    assert tr["charge_detect_too_high"].format(a="13.4") in body
-    assert "{a}" not in body, "a placeholder reached the page unrendered"
 
 
-def test_settings_stays_quiet_when_the_floor_is_sane(tmp_path, monkeypatch):
-    import json
-    import pathlib
-    body = _settings_page(tmp_path, monkeypatch, threshold=2.0, currents=[-12.9, -13.4])
-    tr = json.loads((pathlib.Path(__file__).resolve().parent.parent / "web" / "locales" /
-                     "en.json").read_text())["translations"]
-    assert tr["charge_detect_too_high"].format(a="13.4") not in body

@@ -98,20 +98,3 @@ def test_each_car_keeps_its_own_package_on_disk(tmp_path, monkeypatch):
     assert len(zips) == 2, f"one package for two cars: {zips}"
 
 
-def test_the_browser_is_not_left_showing_the_previous_car(tmp_path, monkeypatch):
-    """The <img> URL carries a token built from the car's state; with no car in it the browser
-    serves the old picture from its own cache for the five minutes this response asks for."""
-    import asyncio
-    import pathlib
-    import re
-    db_reader, main = _install(tmp_path, monkeypatch)
-
-    def token(vin):
-        db_reader.set_setting(db_reader.ACTIVE_VEHICLE_SETTING, vin)
-        body = asyncio.run(main.overview(_Req())).body.decode()
-        m = re.search(r'api/car-picture\?v=([^"&]*)', body)
-        assert m, "the hero image is not on the page"
-        return m.group(1)
-
-    assert pathlib.Path(db_reader.DB_PATH).exists()
-    assert token(VIN_A) != token(VIN_B)

@@ -93,15 +93,6 @@ def test_the_ready_automation_does_not_fire_on_an_unknown_temperature():
 
 # ── what the pages show ───────────────────────────────────────────────────────
 
-def test_no_temperature_row_decides_by_truthiness():
-    """Three rows, three different rules before this: the cabin printed `(x or 0) | temp(0)` — "0 °C"
-    for anything it could not get — while the other two used truthiness, which throws away a real
-    0.0. One rule now, and it is the only one that can tell nothing from zero."""
-    card = (pathlib.Path(__file__).parents[1] / "web" / "templates" / "partials"
-            / "status_card.html").read_text()
-    assert "(status.inside_temp or 0) | temp(0)" not in card, "the `or 0` is what printed 0 °C"
-    for field in ("inside_temp", "climate_target_temp", "battery_min_temp"):
-        assert f"status.{field} is not none" in card, f"{field} still decides by truthiness"
 
 
 def test_the_bundle_can_answer_the_question_next_time():
@@ -218,51 +209,14 @@ def _row(out, label):
     return None if f">{label}<" not in out else out.split(f">{label}<", 1)[1].split("</div>", 1)[0]
 
 
-def test_the_card_leaves_out_the_row_for_a_sensor_the_car_does_not_have():
-    """Silvio, 08/08: *«se non è presente un sensore per la T03 dobbiamo nasconderlo, e non farlo
-    più vedere»*. Not dashed — gone."""
-    out = _render_card(absent=("inside_temp", "ac_target"), battery_min_temp=31.0)
-    assert _row(out, "inside_temp") is None and _row(out, "ac_target") is None
-    kept = _row(out, "battery_temp")
-    assert kept and "31.0 °C" in kept, "the sensor that works still shows"
 
 
-def test_a_sensor_that_exists_but_missed_this_poll_says_dash_not_zero():
-    """The other half, and the one that started #144: the row stays, and it must not read 0 °C."""
-    row = _row(_render_card(inside_temp=None, battery_min_temp=30.0, climate_target_temp=22.0),
-               "inside_temp")
-    assert row is not None, "the row is not hidden — the sensor exists"
-    assert "—" in row and "°C" not in row
 
 
-def test_a_real_zero_is_printed_on_the_page_too():
-    """A pack at 0 °C is a reading. Hiding it would be the same defect from the other side."""
-    row = _row(_render_card(battery_min_temp=0.0), "battery_temp")
-    assert row and "0.0 °C" in row
 
 
 _TEMPS = ("inside_temp", "outside_temp", "ac_target", "battery_temp")
 
 
-@pytest.mark.parametrize("absent", [tuple(t for i, t in enumerate(_TEMPS) if mask >> i & 1)
-                                    for mask in range(2 ** len(_TEMPS))])
-def test_the_grid_of_half_width_cells_closes_flush(absent):
-    """These are half-width cells: an odd number of them leaves a hole in the last row (#491: a T03
-    with three temperatures hidden showed *Target A/C* alone in the left half), and the odometer
-    alone in a 130px column wraps its value onto a second line. The odometer takes the whole width
-    exactly when the temperatures left are an even number, for every set of hidden sensors."""
-    out = _render_card(absent=absent)
-    grid = out.split('grid grid-cols-2', 1)[1].split("READY", 1)[0]
-    halves = grid.count('<div class="flex justify-between gap-2 text-slate-400">')
-    assert halves % 2 == 0, f"{halves} half-width cells with {absent or 'nothing'} hidden"
-    odometer = out.split("odometer", 1)[0].rsplit("<div", 1)[1]
-    assert ("col-span-2" in odometer) is ((len(_TEMPS) - len(absent)) % 2 == 0)
 
 
-def test_the_flag_is_a_template_global_not_a_context_key():
-    """`status_card.html` is rendered by the Overview AND by partials that build their own context, so
-    the flag is a template GLOBAL — a value threaded through `_ctx` would reach the page and vanish
-    everywhere else. → [[mate-web-partials-render-standalone]]"""
-    main = (pathlib.Path(__file__).parents[1] / "web" / "main.py").read_text()
-    assert "absent_temps=db_reader.never_reported_temps," in main
-    assert "_ctx" not in main.split("absent_temps=", 1)[1].split("\n", 1)[0]

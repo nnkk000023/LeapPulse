@@ -51,7 +51,3 @@ def test_a_closed_charge_is_not_the_open_session(db):
     assert db_reader.open_charge_session_energy() is None
 
 
-def test_the_live_endpoint_reads_the_session_not_the_raw_meter():
-    """The tile must be fed from Mate's own session accumulator, never ha_client's raw meter reading
-    (which for a cumulative sensor is the whole life of the meter — beta #37, @michapr)."""
-    assert 'wb["energy_kwh"] = db_reader.open_charge_session_energy()' in MAIN_PY

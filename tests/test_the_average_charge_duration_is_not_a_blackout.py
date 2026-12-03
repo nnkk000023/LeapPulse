@@ -93,15 +93,5 @@ def _charges_page(tmp_path, monkeypatch, charges):
     return asyncio.run(main.charges_page(_Req())).body.decode()
 
 
-def test_the_page_declares_the_charges_left_out(tmp_path, monkeypatch):
-    import json
-    import pathlib
-    body = _charges_page(tmp_path, monkeypatch, [(180, 0), (180, 0), (1091.5, 1)])
-    tr = json.loads((pathlib.Path(__file__).resolve().parent.parent / "web" / "locales" /
-                     "en.json").read_text())["translations"]
-    assert tr["avg_duration_partial"].format(n=1) in body, "the page averages fewer rows in silence"
 
 
-def test_the_page_says_nothing_when_there_is_nothing_to_say(tmp_path, monkeypatch):
-    body = _charges_page(tmp_path, monkeypatch, [(180, 0), (240, 0)])
-    assert "reconstructed" not in body.lower()

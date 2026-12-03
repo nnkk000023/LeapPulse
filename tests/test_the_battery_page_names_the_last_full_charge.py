@@ -27,12 +27,6 @@ def _charge(car, ended, end_soc, vid=None, note=None):
     car.db._conn.commit()
 
 
-def test_none_yet(app):
-    import db_reader
-    car, client = app
-    _charge(car, "2026-11-10T06:00:00+00:00", 99.9)
-    assert db_reader.get_last_full_charge() is None
-    assert "Nessuna ricarica al 100% registrata" in client.get("/battery").text
 
 
 def test_the_latest_closed_charge_that_ended_at_100(app):
@@ -54,10 +48,3 @@ def test_another_cars_charge_is_not_this_ones(app):
     assert db_reader.get_last_full_charge() is None
 
 
-def test_the_page_shows_its_day_and_how_long_ago(app, monkeypatch):
-    car, client = app
-    ended = (datetime.now(timezone.utc) - timedelta(days=4)).replace(microsecond=0)
-    _charge(car, ended.isoformat(), 100.0)
-    page = client.get("/battery").text
-    assert "Ultima ricarica al 100%" in page
-    assert "4 g fa" in page

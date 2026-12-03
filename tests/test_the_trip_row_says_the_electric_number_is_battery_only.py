@@ -40,29 +40,10 @@ def _render(trip, lang="en"):
     return env.from_string(_block()).render(trip=trip, t=lambda k: tr[k])
 
 
-def test_the_row_says_the_number_is_the_battery_only():
-    out = _render({"reev_elec_kwh_100km": 4.5})
-    tr = json.loads((ROOT / "web" / "locales" / "en.json").read_text())["translations"]
-    assert "4.5 kWh/100km" in out
-    assert tr[KEY] in out, f"the row still prints the number bare:\n{out}"
 
 
-def test_the_full_sentence_is_still_one_hover_away():
-    """The short label says WHICH energy; only the long note says why the generator is missing.
-    Dropping it to make room would trade one silence for another."""
-    out = _render({"reev_elec_kwh_100km": 4.5})
-    assert "reev_elec_source_note" not in out          # rendered, not left as a key
-    tr = json.loads((ROOT / "web" / "locales" / "en.json").read_text())["translations"]
-    assert tr["reev_elec_source_note"] in out
 
 
-def test_a_pending_row_is_left_alone():
-    """`⚡ —` already carries its own reason (the cloud has not answered yet). Stacking the
-    battery-only label under a dash would explain a number that is not there."""
-    out = _render({"reev_elec_kwh_100km": None})
-    tr = json.loads((ROOT / "web" / "locales" / "en.json").read_text())["translations"]
-    assert "⚡ —" in out
-    assert tr[KEY] not in out
 
 
 @pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)

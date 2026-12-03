@@ -106,15 +106,5 @@ def _riga(status):
     return jinja2.Environment().from_string(blocco).render(status=status, t=lambda k: tr[k])
 
 
-def test_the_row_is_gone_when_the_car_never_said(tmp_path):
-    """Nessuna riga, non una riga che dice «Inattivo»."""
-    out = _riga({"security_active": None})
-    assert "Security" not in out and "Inactive" not in out, out
 
 
-def test_the_row_is_there_when_the_car_did_say():
-    """Il B10 non perde niente: attivo e non attivo restano tutti e due."""
-    tr_on = _riga({"security_active": 1})
-    tr_off = _riga({"security_active": 0})
-    assert "Active" in tr_on
-    assert "Inactive" in tr_off

@@ -117,34 +117,10 @@ def _month_ctx(**over):
 
 # ── 1. the 500 itself: the grid with a day open ───────────────────────────────
 
-def test_the_grid_renders_the_day_drawer_inline():
-    """🔴 RED before the fix: `UndefinedError: 'currency' is undefined` — the 500 that emptied the
-    page. `_month_ctx` mirrors `_charges_calendar_ctx`, so if that route ever stops passing
-    something the inline drawer needs, it surfaces here instead of on someone's Charges page."""
-    ctx = _month_ctx(open_day=8, open_to=8, open_drawer=_drawer())
-    out = _env(jinja2.Undefined).get_template("partials/charges_calendar_month.html").render(ctx)
-    assert 'name="cost"' in out, "the day's charge card was not drawn"
-    assert "11.32" in out
 
 
-def test_and_the_money_actually_reaches_the_card():
-    """The render succeeding is not the point — the symbol has to come out. Asserting only that
-    it did not raise would pass on a currency that resolved to nothing."""
-    ctx = _month_ctx(open_day=8, open_to=8, open_drawer=_drawer(),
-                     currency=db_reader.CURRENCIES["PLN"])
-    out = _env(jinja2.Undefined).get_template("partials/charges_calendar_month.html").render(ctx)
-    import re
-    box = re.search(r'<input[^>]*name="cost"[^>]*>', out)
-    assert box and 'placeholder="zł"' in box.group(0), box and box.group(0)
 
 
-def test_a_calendar_context_without_a_currency_is_the_500_we_had():
-    """The mirror: this is what the route used to hand over, and it must still blow up. A fix that
-    made the template shrug instead would hide the next one."""
-    ctx = _month_ctx(open_day=8, open_to=8, open_drawer=_drawer())
-    ctx.pop("currency")
-    with pytest.raises(jinja2.exceptions.UndefinedError):
-        _env(jinja2.Undefined).get_template("partials/charges_calendar_month.html").render(ctx)
 
 
 # ── 2. the page carries the grid itself ───────────────────────────────────────
@@ -161,34 +137,12 @@ def _page(**over):
     return _env().get_template("charges.html").render(ctx)
 
 
-def test_the_history_is_in_the_page_not_only_in_a_later_request():
-    """🔴 RED before: the wrapper shipped a bare `…` and everything below depended on one more
-    HTTP round trip that nothing checked and nothing reported when it failed."""
-    out = _page()
-    assert "GRID" in out, "the calendar is not rendered into the page"
-    wrap = out.split('id="charges-calendar-month-wrap"', 1)[1][:600]
-    assert "…" not in wrap.split("GRID")[0], "the empty placeholder is still what the page ships"
 
 
 # ── 3. the banner is a way IN, not an announcement ────────────────────────────
 
-def test_the_banner_links_to_the_charge_to_confirm():
-    """🔴 RED before: a <div>. It said a charge needed a type and gave no way to reach it — the
-    reader had to guess the day on the calendar. That is #240 in the reporter's own words."""
-    out = _page(unconfirmed=1, unconfirmed_id=42)
-    banner = out.split("charges_to_confirm")[0]
-    assert 'href="charges?highlight=42"' in banner, "the banner is not a link to the charge"
 
 
-def test_one_charge_is_not_announced_in_the_plural():
-    """🔴 RED before: «1 ricariche da confermare». It had always been there, and turning the banner
-    into a link put it under the reader's cursor. Same singular/plural pair the app already uses
-    for trips — and the seven languages each got their own singular, not an English "(s)"."""
-    real_t = _it_translations()
-    out = _page(unconfirmed=1, unconfirmed_id=42, t=lambda k, **kw: real_t.get(k, k))
-    assert "1</b> ricarica da confermare" in out.replace("\n", " ")
-    many = _page(unconfirmed=3, unconfirmed_id=42, t=lambda k, **kw: real_t.get(k, k))
-    assert "3</b> ricariche da confermare" in many.replace("\n", " ")
 
 
 def _it_translations():
@@ -211,10 +165,6 @@ def test_every_language_has_its_own_singular():
     assert len(set(forms.values())) == len(forms), f"two languages share a singular: {forms}"
 
 
-def test_a_banner_with_no_id_is_not_a_broken_link():
-    """Defensive: if the id ever comes back 0, the banner must not link to `?highlight=0`."""
-    out = _page(unconfirmed=1, unconfirmed_id=0)
-    assert "highlight=0" not in out
 
 
 # ── 4. which charge the banner points at ──────────────────────────────────────

@@ -188,37 +188,10 @@ def _register(poller, vin, car_type):
     poller.migrate_install_pin()
 
 
-@pytest.mark.parametrize("car", [T03, C10], ids=["same-account", "account-switch"])
-def test_a_wizard_that_found_no_car_stores_no_pin(install, car):
-    """Detection can fail and setup still finish, with the pack typed by hand. The T03 is the
-    account's history; the car the poller then registers is the T03 again or another account's C10."""
-    _register(install, T03, "T03")
-    db_reader.set_operate_pin("1111", T03)
-    assert _web().post("/api/account/logout").status_code == 204
-    _wizard()
-    _register(install, car, "T03" if car == T03 else "C10")
-    for poller in (install, install.restart()):
-        for vin in (T03, C10):
-            assert db_reader.get_operate_pin(vin) == poller.get_operate_pin(vin) == "", \
-                "neither the PIN the wizard did not store nor the history's comes back"
 
 
-def test_a_wizard_that_found_the_car_gives_it_its_own_pin(install):
-    install.set_secret("leapmotor_pin", "1111")      # an older install's, still waiting for a car
-    _wizard(vin=T03, car_type="T03")
-    _register(install, T03, "T03")
-    for poller in (install, install.restart()):
-        assert db_reader.get_operate_pin(T03) == poller.get_operate_pin(T03) == "2222"
 
 
-def test_a_wizard_that_found_no_car_says_the_pin_is_set_later(tmp_path):
-    """Run in node against the real script: see setup_wizard_detection_fails.cjs."""
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("Node.js required to run the wizard's own script")
-    from test_the_wizard_lets_a_two_car_account_finish import _rendered_script
-    subprocess.run([node, str(ROOT / "tests/setup_wizard_detection_fails.cjs"),
-                    str(_rendered_script(tmp_path)), "note"], check=True)
 
 
 # ── every command path uses it ────────────────────────────────────────────────

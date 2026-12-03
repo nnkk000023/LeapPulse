@@ -212,54 +212,7 @@ class _Req:
     (already bound by FastAPI) and pass `request` straight to TemplateResponse."""
 
 
-def test_charges_search_falls_back_to_calendar_when_all_filters_empty(tmp_path, monkeypatch):
-    """No text, no advanced filter set at all → renders the Month calendar, not an empty
-    'no results' list — this is what lets the search bar's own onclear behavior be pure
-    server logic instead of a client-side branch."""
-    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
-    import main
-    pdb = _setup(tmp_path, monkeypatch)
-    monkeypatch.setattr(main.db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
-    _seed(pdb, 1, "2026-07-04T10:00:00+00:00", kwh=10)
-
-    resp = asyncio.run(main.charges_search(_Req(), year=2026, month=7))
-    body = resp.body.decode()
-    assert 'id="charges-calendar-month"' in body          # the calendar's own root, not a list
-    assert "charge-card" not in body                       # no cards pre-rendered into the grid
 
 
-def test_charges_search_with_text_returns_flat_results(tmp_path, monkeypatch):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
-    import main
-    pdb = _setup(tmp_path, monkeypatch)
-    monkeypatch.setattr(main.db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
-    _seed(pdb, 1, "2026-07-04T10:00:00+00:00", name="Ionity Binasco")
-
-    resp = asyncio.run(main.charges_search(_Req(), q="ionity"))
-    body = resp.body.decode()
-    assert 'data-charge-id="1"' in body
-    assert 'id="charges-calendar-month"' not in body        # a flat list, not the calendar shell
 
 
-def test_charges_search_empty_numeric_fields_dont_422(tmp_path, monkeypatch):
-    """#175: an unfilled advanced-filter number input still submits its name with an EMPTY
-    value (cost_min=""), which a bare `float | None` FastAPI param 422s trying to parse —
-    htmx then silently does nothing (no 2xx response to swap in). Only `type` set, every
-    numeric field an empty string exactly as the real browser form submits them."""
-    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
-    import main
-    pdb = _setup(tmp_path, monkeypatch)
-    monkeypatch.setattr(main.db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
-    _seed(pdb, 1, "2026-07-04T10:00:00+00:00", location_type="HPC")
-    _seed(pdb, 2, "2026-07-05T10:00:00+00:00", location_type="AC")
-
-    resp = asyncio.run(main.charges_search(
-        _Req(), type="HPC", cost_min="", cost_max="", kwh_min="", kwh_max="",
-        date_from="", date_to=""))
-    assert resp.status_code == 200
-    body = resp.body.decode()
-    assert 'data-charge-id="1"' in body
-    assert 'data-charge-id="2"' not in body

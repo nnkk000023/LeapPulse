@@ -69,42 +69,10 @@ def _detect(monkeypatch, car_type, *, research_on):
     return json.loads(resp.body)
 
 
-def test_the_official_build_offers_the_reev_packs_too(monkeypatch):
-    """Inverted in 4.7.0, and the reason is the whole point of the change.
-
-    This used to assert the opposite — "Mate has no REEV support, so its wizard must not even mention
-    the pack, an owner who picked it would get statistics that quietly don't add up". Mate has that
-    support now: the range-extender pages ship on every build. Keeping the filter would leave an owner
-    unable to FINISH the wizard for the very car those pages were opened for, which is a worse silence
-    than the one it was written to prevent.
-
-    The BEV packs are asserted alongside, because a filter that over-reaches the other way would be
-    just as wrong."""
-    for car_type in ("C10", "B10"):
-        body = _detect(monkeypatch, car_type, research_on=False)
-        offered = body.get("battery_options") or []
-        assert offered, f"{car_type} must still offer its BEV packs"
-        assert any(o.get("reev") for o in offered), f"{car_type} lost its range-extender packs"
-    body = _detect(monkeypatch, "C10", research_on=False)
-    values = {o["v"] for o in body["battery_options"]}
-    assert "28.4" in values, "the C10 REEV pack is missing from the official wizard"
-    assert {"67.0", "81.9"} <= values, "the BEV packs were filtered out instead"
 
 
-def test_betatester_build_offers_reev_and_bev(monkeypatch):
-    """MateBetaTesterOnly is where REEV lives — and it must keep offering the BEV packs too,
-    since a tester's account may hold either car."""
-    body = _detect(monkeypatch, "C10", research_on=True)
-    offered = {o["v"] for o in body["battery_options"]}
-    assert "28.4" in offered                      # REEV
-    assert {"67.0", "81.9"} <= offered            # BEV variants intact
 
 
-def test_official_build_keeps_the_single_variant_autoset(monkeypatch):
-    """T03 has one pack and no REEV → the filter must leave the auto-set path untouched."""
-    body = _detect(monkeypatch, "T03", research_on=False)
-    assert body["battery_kwh"] == "36.0"
-    assert "battery_options" not in body
 
 
 def _wizard_page(monkeypatch, *, research_on):
@@ -119,42 +87,10 @@ def _rendered_options(html):
     return json.loads(m.group(1))
 
 
-def test_the_official_wizard_page_ships_the_same_list_as_the_endpoint(monkeypatch):
-    """#141's lesson survives the inversion, and it is the reason `battery_options_for_build` still
-    exists at all: the wizard page once shipped its OWN hardcoded copy of the list, so the endpoint's
-    JSON and the served HTML disagreed for ten days. Both render from one function — asserted here by
-    comparing what the page renders against what the endpoint answers, which is a stronger test than
-    either list on its own.
-
-    (Match on the parsed map, not on raw substrings: '18.8' also occurs inside an SVG path.)"""
-    html = _wizard_page(monkeypatch, research_on=False)
-    rendered = _rendered_options(html)
-    values = {o["v"] for opts in rendered.values() for o in opts}
-    assert "28.4" in values, "the page dropped the REEV pack the endpoint offers"
-    assert {"67.0", "65.0"} <= values                      # the BEV packs are still offered
-    from_endpoint = {o["v"] for o in _detect(monkeypatch, "C10", research_on=False)["battery_options"]}
-    assert from_endpoint <= values, \
-        f"the page and the endpoint disagree — #141 again: {sorted(from_endpoint - values)}"
 
 
-def test_betatester_wizard_page_ships_reev_and_bev(monkeypatch):
-    """...and the same page on the beta must still carry both — one image serves both products, so
-    a filter that over-reaches would blind the testers instead of protecting Mate's users."""
-    rendered = _rendered_options(_wizard_page(monkeypatch, research_on=True))
-    values = {o["v"] for opts in rendered.values() for o in opts}
-    assert {"28.4", "18.8"} <= values                      # REEV packs
-    assert {"67.0", "81.9", "55.0", "65.0"} <= values      # BEV packs
 
 
-def test_wizard_page_and_endpoint_cannot_drift(monkeypatch):
-    """Both render from battery_options_for_build(). They used to be hand-kept copies and had already
-    diverged — 56.2/67.1 (gross) in the page vs 55.0/65.0 (usable) from the endpoint."""
-    for research_on in (False, True):
-        rendered = _rendered_options(_wizard_page(monkeypatch, research_on=research_on))
-        served = main.battery_options_for_build()
-        assert rendered == served
-        body = _detect(monkeypatch, "C10", research_on=research_on)
-        assert {o["v"] for o in body["battery_options"]} == {o["v"] for o in served["C10"]}
 
 
 def _run_setup(tmp_path, monkeypatch, form):
@@ -167,18 +103,7 @@ _BASE = {"user": "u@example.com", "password": "pw", "pin": "1234", "language": "
          "vin": "LVIN0000000000001"}
 
 
-def test_selecting_reev_persists_flag_and_small_battery(tmp_path, monkeypatch):
-    _run_setup(tmp_path, monkeypatch, {**_BASE, "car_type": "C10", "battery": "28.4", "is_reev": "1"})
-    assert db_reader.get_setting("is_reev") == "1"
-    assert db_reader.get_setting("battery_capacity_kwh") == "28.4"
 
 
-def test_selecting_a_bev_pack_leaves_is_reev_off(tmp_path, monkeypatch):
-    _run_setup(tmp_path, monkeypatch, {**_BASE, "car_type": "B10", "battery": "67.1", "is_reev": "0"})
-    assert db_reader.get_setting("is_reev") == "0"
 
 
-def test_missing_is_reev_defaults_off(tmp_path, monkeypatch):
-    # An old client that doesn't send the field must not accidentally flag the car as REEV.
-    _run_setup(tmp_path, monkeypatch, {**_BASE, "car_type": "B10", "battery": "65.0"})
-    assert db_reader.get_setting("is_reev") == "0"

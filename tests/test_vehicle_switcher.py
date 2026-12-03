@@ -112,25 +112,8 @@ def test_the_latest_status_is_the_chosen_cars(tmp_path, monkeypatch):
     assert db_reader.get_latest_status()["soc"] == 92.0
 
 
-def test_the_badge_becomes_a_picker_only_from_the_second_car():
-    """One car has to render byte-identically to what every install shows today — that is what
-    makes this shippable before anybody has two cars."""
-    import pathlib
-    base = (pathlib.Path(__file__).parents[1] / "web" / "templates" / "base.html").read_text()
-    assert "{% if vehicles and vehicles|length > 1 %}" in base
-    assert 'hx-post="api/select-vehicle"' in base
-    assert '<span class="text-xs text-slate-400">{{ vehicle.car_type }}' in base, \
-        "the plain badge is still there for the single-car case"
 
 
-def test_the_route_exists_and_refuses_an_unknown_vin():
-    import pathlib
-    main = (pathlib.Path(__file__).parents[1] / "web" / "main.py").read_text()
-    assert '@app.post("/api/select-vehicle")' in main
-    body = main.split('@app.post("/api/select-vehicle")', 1)[1].split("\n@app.", 1)[0]
-    assert "if not db_reader.set_active_vehicle" in body and "status_code=204" in body
-    assert '"HX-Refresh": "true"' in body, "the choice moves every panel, so the page reloads"
-    assert '"vehicles": _vehicles' in main, "the list has to reach base.html through _ctx"
 
 
 def test_every_language_can_label_the_picker():

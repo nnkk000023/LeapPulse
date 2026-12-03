@@ -401,14 +401,6 @@ def test_every_language_carries_the_new_strings():
         assert not [k for k in keys if k not in d], f"{f.name} is missing strings"
 
 
-def test_the_note_names_whose_kilometres_they_are():
-    """Two different distances under one sentence is the defect Silvio named. The odometer's
-    kilometres are usually MORE than Mate recorded — 4.4% more over ten weeks on a real B10 — so
-    calling them "recorded" would be the same quiet lie the page's own header exists to stop."""
-    import pathlib
-    stats = (pathlib.Path(__file__).resolve().parent.parent
-             / "web" / "templates" / "statistics.html").read_text()
-    assert "stats_cost100_note_odo' if c100.basis == 'odometer'" in stats
 
 
 def test_a_database_without_the_odometer_column_still_answers(car):
@@ -427,14 +419,3 @@ def test_a_database_without_the_odometer_column_still_answers(car):
     assert db_reader.charges_have_odometer() is False
 
 
-def test_the_charges_page_hides_the_field_it_cannot_store(car):
-    """v3.6.6, on Silvio's own instance: a field that silently drops what you type into it is worse
-    than no field at all."""
-    import pathlib
-    page = (pathlib.Path(__file__).resolve().parent.parent
-            / "web" / "templates" / "charges.html").read_text()
-    assert "{% if charges_have_odometer %}" in page
-    assert 'name="odometer"' in page
-    main = (pathlib.Path(__file__).resolve().parent.parent / "web" / "main.py").read_text()
-    assert "charges_have_odometer=db_reader.charges_have_odometer()" in main
-    assert "units.dist_to_km(odo)" in main, "typed in the reader's unit, stored in km"

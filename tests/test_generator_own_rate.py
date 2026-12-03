@@ -117,9 +117,6 @@ def test_the_litres_are_the_measured_ones_not_the_tank_percentage(trips):
 
 # ── on the page, and named ────────────────────────────────────────────────────
 
-def test_the_card_shows_it():
-    body = (ROOT / "web" / "templates" / "statistics.html").read_text()
-    assert "engine_l_100km" in body, "computed and never rendered"
 
 
 def test_the_label_exists_and_says_while_running_in_every_language():

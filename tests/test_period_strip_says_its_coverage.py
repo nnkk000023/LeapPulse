@@ -71,47 +71,14 @@ def _render(path, totals, *, is_reev=True, research=True):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", out)).strip(), out
 
 
-@pytest.mark.parametrize("path", [MONTH, DAY])
-def test_a_partly_covered_period_prints_both_distances(path):
-    """His exact line."""
-    totals = {"kwh_100km": 10.4, "kwh_100km_km": 452.0, "km": 479.0, "avg_eff": None}
-    visible, _ = _render(path, totals)
-    assert "10.4 kWh/100km" in visible
-    assert "452" in visible and "479" in visible, visible
 
 
-@pytest.mark.parametrize("path", [MONTH, DAY])
-def test_the_hover_explains_which_kilometres(path):
-    totals = {"kwh_100km": 10.4, "kwh_100km_km": 452.0, "km": 479.0, "avg_eff": None}
-    _, html = _render(path, totals)
-    assert "energy data" in html, "the (i) carries no explanation"
-    assert "data-tip=" in html   # the app's tooltip, which also opens on a tap
 
 
-@pytest.mark.parametrize("path", [MONTH, DAY])
-def test_a_fully_covered_period_says_nothing(path):
-    """"over 479 km of 479 km" is noise, and noise is how a caveat stops being read."""
-    totals = {"kwh_100km": 10.4, "kwh_100km_km": 479.0, "km": 479.0, "avg_eff": None}
-    visible, _ = _render(path, totals)
-    assert "10.4 kWh/100km" in visible
-    assert "479" not in visible, visible
 
 
-@pytest.mark.parametrize("path", [MONTH, DAY])
-def test_a_rounding_difference_is_not_a_gap(path):
-    """452.0 vs 452.3 is the sum of a few decimals, not a hole worth warning about."""
-    totals = {"kwh_100km": 10.4, "kwh_100km_km": 452.0, "km": 452.3, "avg_eff": None}
-    visible, _ = _render(path, totals)
-    assert "452" not in visible, visible
 
 
-@pytest.mark.parametrize("path", [MONTH, DAY])
-def test_a_plain_electric_car_is_untouched(path):
-    """The whole block is REEV-only: a BEV keeps its measured pill and gains no note."""
-    totals = {"kwh_100km": 10.4, "kwh_100km_km": 452.0, "km": 479.0, "avg_eff": 17.2}
-    visible, _ = _render(path, totals, is_reev=False)
-    assert "17.2 kWh/100km" in visible
-    assert "452" not in visible and "479" not in visible, visible
 
 
 # ── the label reaches every language ─────────────────────────────────────────

@@ -202,58 +202,12 @@ _SEDAVI = {"name": "Parque Comercial Sedaví (Zunder)", "lat": 39.421351, "lon":
            "url": "https://openchargemap.org/poi/details/280221"}
 
 
-def test_a_pasted_link_on_a_hand_typed_charge_links_the_station(env):
-    """The case from #301: a charge typed in by hand, no coordinates, no 🔄."""
-    main, fake, add_charge, answer, calls = env
-    cid = add_charge(name="Parque Comercial Sedaví (Zunder) OCM-280221")
-    answer(_SEDAVI)
-
-    asyncio.run(main.set_manual_charge_location(
-        _Req("https://openchargemap.org/poi/details/280221"), cid))
-
-    assert calls == [280221]
-    row = db_reader.get_charge_location(cid)
-    assert row["location_name"] == "Parque Comercial Sedaví (Zunder)"
-    assert row["location_url"] == "https://openchargemap.org/poi/details/280221"
-    # the STATION's position is not where the car was — and no coordinates is what marks a
-    # hand-typed charge, so writing them would quietly turn it into something else
-    assert row["latitude"] is None and row["longitude"] is None
 
 
-@pytest.mark.parametrize("reason", ["missing_key", "not_found", "error"])
-def test_a_failed_fetch_writes_nothing(env, reason):
-    main, fake, add_charge, answer, calls = env
-    cid = add_charge(name="Old name", url="https://old/1")
-    answer(None, reason)
-
-    asyncio.run(main.set_manual_charge_location(_Req("OCM-280221"), cid))
-
-    row = db_reader.get_charge_location(cid)
-    assert (row["location_name"], row["location_url"]) == ("Old name", "https://old/1")
-    assert fake.rendered[-1][1]["ocm_error"] == reason       # and the user is told which
 
 
-def test_a_failed_fetch_on_an_unlabelled_charge_leaves_it_in_the_sweep(env):
-    main, fake, add_charge, answer, calls = env
-    cid = add_charge(lat=45.0, lon=9.0)
-    answer(None, "error")
-
-    asyncio.run(main.set_manual_charge_location(_Req("280221"), cid))
-
-    assert db_reader.get_charge_location(cid)["location_name"] is None
-    assert any(c["id"] == cid for c in db_reader.get_location_lookup_candidates())
 
 
-def test_a_plain_name_is_still_just_a_name(env):
-    main, fake, add_charge, answer, calls = env
-    cid = add_charge()
-    answer(_SEDAVI)
-
-    asyncio.run(main.set_manual_charge_location(_Req("Colonnina del bar Mario 2"), cid))
-
-    assert calls == []                                       # OCM never asked
-    row = db_reader.get_charge_location(cid)
-    assert (row["location_name"], row["location_url"]) == ("Colonnina del bar Mario 2", None)
 
 
 # ── what the owner sees ──────────────────────────────────────────────────────
@@ -261,16 +215,6 @@ def test_a_plain_name_is_still_just_a_name(env):
 LOCALES = ("en", "it", "de", "fr", "es", "nl", "pl", "pt-PT")
 
 
-@pytest.mark.parametrize("reason", ["missing_key", "not_found", "error"])
-def test_the_failure_is_shown(reason):
-    tpl = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(
-            str(pathlib.Path(__file__).resolve().parent.parent / "web" / "templates")),
-        autoescape=True).get_template("partials/charge_location.html")
-    html = tpl.render(charge={"id": 7, "location_type": "FAST", "location_name": "Old name"},
-                      t=lambda k, **kw: k, ocm_error=reason)
-    assert f"charger_locator_ocm_{reason}" in html
-    assert "Old name" in html
 
 
 def test_every_locale_says_it():

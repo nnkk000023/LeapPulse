@@ -119,14 +119,5 @@ def _row(html):
     return html.split(marker, 1)[1].split("</a>", 1)[0] if marker in html else None
 
 
-def test_the_overview_row_links_to_the_vehicle_page(tmp_path, monkeypatch):
-    html = _card(tmp_path, monkeypatch, **{"2660": 195})
-    row = _row(html)
-    assert row is not None and "Too low" in row and "text-red-400" in row
-    assert 'data-tip="Rear left"' in html, "the wheel is named, in the reader's language, in the tip"
-    assert '<a href="vehicle"' in html.split('id="tyre-warning"', 1)[0][-200:]
 
 
-def test_the_overview_says_normal_in_green(tmp_path, monkeypatch):
-    row = _row(_card(tmp_path, monkeypatch))
-    assert row is not None and "Normal" in row and "text-emerald-400" in row

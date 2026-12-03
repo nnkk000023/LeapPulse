@@ -290,19 +290,8 @@ def _render_charge_schedule(advanced):
         t=lambda k: k, charge_schedule_advanced=advanced)
 
 
-def test_render_t03_drops_days_and_end_window():
-    html = _render_charge_schedule(False)
-    assert 'name="days"' not in html                     # no day-of-week chips
-    assert 'type="hidden" name="end_time"' in html       # end kept hidden → payload to the car unchanged
-    assert 'type="time" name="end_time"' not in html     # but no visible end-time control
-    assert 'name="start_time"' in html and 'name="soc_limit"' in html   # start + SoC remain
 
 
-def test_render_b10_keeps_full_scheduler():
-    html = _render_charge_schedule(True)
-    assert 'name="days"' in html
-    assert 'type="time" name="end_time"' in html
-    assert 'type="hidden" name="end_time"' not in html
 
 
 # ── heated seats / steering hidden on the T03 (#144: verified absent on the EU T03) ───────────

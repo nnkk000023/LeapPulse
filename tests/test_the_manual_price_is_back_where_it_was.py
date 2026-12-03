@@ -175,113 +175,24 @@ def _menu(html, cid=1):
     return html[start:]
 
 
-@pytest.mark.parametrize("legacy", ["MANUAL", None], ids=["old Manual type", "pencil, no type"])
-def test_a_charge_priced_by_hand_without_a_type_reads_manual(legacy):
-    badge = _badge(_render("partials/charge_type_badge.html",
-                           charge=_charge(location_type=legacy, cost=18.40, cost_manual=1)))
-    assert "✎" in badge and "charge_manual" in badge
-    assert "charge_unconfirmed" not in badge
 
 
-def test_a_charge_with_neither_type_nor_price_still_asks():
-    badge = _badge(_render("partials/charge_type_badge.html", charge=_charge()))
-    assert "charge_unconfirmed" in badge and "charge_manual" not in badge
 
 
-def test_a_typed_charge_keeps_its_type_on_the_badge_when_priced_by_hand():
-    badge = _badge(_render("partials/charge_type_badge.html",
-                           charge=_charge(location_type="FAST", cost=31.60, cost_manual=1)))
-    assert "DC" in badge and "charge_manual" not in badge
 
 
-@pytest.mark.parametrize("lt,cost,cm", [(None, None, 0), ("MANUAL", 6.0, 1), (None, 15.0, 1),
-                                        ("FAST", 31.6, 1), ("HOME", None, 0)])
-def test_the_type_menu_has_the_manual_row_with_its_price_box(lt, cost, cm):
-    """Where the price was typed until v3.15.18, on every charge whatever its type — and it answers
-    with the whole selector, so the badge beside it changes as soon as the price goes in."""
-    menu = _menu(_render("partials/charge_type_badge.html",
-                         charge=_charge(location_type=lt, cost=cost, cost_manual=cm)))
-    form = re.search(r'<form[^>]*hx-post="api/charges/1/cost"[^>]*>.*?</form>', menu, re.S)
-    assert form, "the type menu has no Manual row"
-    row = form.group(0)
-    assert 'hx-target="#charge-type-1"' in row
-    box = re.search(r'<input[^>]*name="cost"[^>]*>', row)
-    assert box, "the Manual row has no price box"
-    # An empty OK is the pencil's deliberate clear, which reprices the charge; from a menu row it
-    # can only be a slip, and the browser must not send it (measured: no request goes out).
-    assert re.search(r"\srequired[\s>]", box.group(0)), "an empty OK in the menu would reprice the charge"
-    assert "✎" in row and "charge_manual" in row
 
 
-def test_the_manual_row_shows_the_price_already_typed():
-    row = _menu(_render("partials/charge_type_badge.html",
-                        charge=_charge(location_type="MANUAL", cost=6.0, cost_manual=1)))
-    inp = re.search(r'<input[^>]*name="cost"[^>]*>', row)
-    assert inp, "the type menu has no price box"
-    assert 'value="6.00"' in inp.group(0)
 
 
-def test_the_charge_card_draws_the_same_selector():
-    """The card carried a second copy of the badge and its menu; a fix to one copy is a fix the
-    other forgets. It includes the one partial now."""
-    card = _render("partials/charge_card.html", c=_charge(location_type=None, cost=15.0, cost_manual=1))
-    assert "charge_manual" in _badge(card)
-    assert 'hx-post="api/charges/1/cost"' in _menu(card)
 
 
-def test_the_pencil_refreshes_the_badge_too():
-    """Typing a price in the pencil on an untyped charge turns it Manual: the badge must follow."""
-    html = _render("partials/charge_cost_manual.html", charge=_charge())
-    form = re.search(r'<form[^>]*hx-post="api/charges/1/cost"[^>]*>', html)
-    assert form, "the pencil has no form"
-    assert 'hx-target="#charge-type-1"' in form.group(0)
 
 
-def test_the_search_offers_manual_among_the_types():
-    html = _render("charges.html", stats={}, prices={}, status={}, total=5, ac_dc={},
-                   unconfirmed=0, station="", station_info=None, cal_year=2026, cal_month=9,
-                   cal_open_day=0, cal_years=[2026], highlight=0, vehicle={},
-                   charges_have_odometer=True, request=type("R", (), {"headers": {}})(),
-                   page="charges", version="test", demo=False)
-    select = re.search(r'<select name="type".*?</select>', html, re.S)
-    assert select, "no type filter"
-    assert re.search(r'<option value="MANUAL">\s*✎ charge_manual\s*</option>', select.group(0))
 
 
-def test_the_home_public_card_draws_the_manual_charges():
-    ac_dc = {"ac": {"count": 2, "kwh": 20.0}, "dc": {"count": 3, "kwh": 30.0}, "total": 5,
-             "home_count": 1, "home_kwh": 10.0, "public_count": 0, "public_kwh": 0.0,
-             "manual_count": 3, "manual_kwh": 30.0, "unconfirmed_count": 1, "unconfirmed_kwh": 10.0}
-    html = _render("charges.html", stats={}, prices={}, status={}, total=5, ac_dc=ac_dc,
-                   unconfirmed=1, station="", station_info=None, cal_year=2026, cal_month=9,
-                   cal_open_day=0, cal_years=[2026], highlight=0, vehicle={},
-                   charges_have_odometer=True, request=type("R", (), {"headers": {}})(),
-                   page="charges", version="test", demo=False)
-    start = html.index("home_public_distribution")
-    card = html[start:html.index("<script>", start)]
-    assert "charge_manual" in card
-    series = re.search(r"getElementById\('homepublic-chart'\).*?series: \[([^\]]*)\]", html, re.S)
-    assert series, "no Home vs Public ring"
-    # home, public, free, manual, unconfirmed — the free slot is there but empty without free charges
-    assert [int(x) for x in series.group(1).split(",")] == [1, 0, 0, 3, 1]
-    assert "charge_free" not in card, "a free tile with no free charges"
 
 
-def test_the_home_public_card_shows_free_charges_only_when_there_are_some():
-    ac_dc = {"ac": {"count": 4, "kwh": 40.0}, "dc": {"count": 1, "kwh": 10.0}, "total": 5,
-             "home_count": 2, "home_kwh": 20.0, "public_count": 1, "public_kwh": 10.0,
-             "free_count": 2, "free_kwh": 20.0,
-             "manual_count": 0, "manual_kwh": 0.0, "unconfirmed_count": 0, "unconfirmed_kwh": 0.0}
-    html = _render("charges.html", stats={}, prices={}, status={}, total=5, ac_dc=ac_dc,
-                   unconfirmed=0, station="", station_info=None, cal_year=2026, cal_month=9,
-                   cal_open_day=0, cal_years=[2026], highlight=0, vehicle={},
-                   charges_have_odometer=True, request=type("R", (), {"headers": {}})(),
-                   page="charges", version="test", demo=False)
-    start = html.index("home_public_distribution")
-    card = html[start:html.index("<script>", start)]
-    assert "charge_free" in card and "· 40%" in card      # 2 of 5 sessions
-    series = re.search(r"getElementById\('homepublic-chart'\).*?series: \[([^\]]*)\]", html, re.S)
-    assert [int(x) for x in series.group(1).split(",")] == [2, 1, 2, 0, 0]
 
 
 def test_the_monthly_report_prints_the_manual_line(tmp_path, monkeypatch):

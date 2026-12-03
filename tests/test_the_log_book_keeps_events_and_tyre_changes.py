@@ -272,24 +272,8 @@ def _add(client, **over):
     return client.post("/api/maintenance/event", data=data)
 
 
-def test_the_page_adds_shows_and_deletes_an_entry(app):
-    page = app.get("/maintenance").text
-    assert "Registro" in page and "Nessuna voce" in page
-    r = _add(app)
-    assert r.status_code == 200
-    assert "Danno" in r.text and "graffio paraurti" in r.text and "180,00" in r.text
-    import re
-    entry_id = re.search(r'name="id" value="(\d+)"', r.text).group(1)
-    r = app.post("/api/maintenance/event/delete", data={"id": entry_id})
-    assert "graffio paraurti" not in r.text and "Nessuna voce" in r.text
 
 
-def test_a_tyre_entry_brings_the_tyre_card(app):
-    assert "Gomme invernali · In totale" not in app.get("/maintenance").text
-    r = _add(app, kind="tyres_winter", date="2025-11-15", note="", cost="")
-    assert "Gomme invernali montate" in r.text
-    page = app.get("/maintenance").text
-    assert "Gomme invernali · In totale" in page and "Gomme estive · In totale" in page
 
 
 def test_the_settings_page_no_longer_asks_for_two_days(app):

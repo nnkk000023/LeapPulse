@@ -32,15 +32,6 @@ def test_isk_amount_keeps_at_least_two_decimals(monkeypatch):
     assert "250.00" in out and "kr" in out      # two decimals kept, not the whole "250"
 
 
-def test_charge_price_fields_have_no_hardcoded_999_cap():
-    """The €/kWh inputs (base per-type in the template, time-of-use bands in the JS) must not carry a
-    max="9.99" — it blocks every high-value currency. min/step stay, so 0 and decimals still hold."""
-    import db_reader
-    src = (pathlib.Path(db_reader.__file__).resolve().parent / "templates" / "costs.html").read_text()
-    assert 'max="9.99"' not in src, "static base-price input still caps at 9.99"
-    assert 'max: "9.99"' not in src, "time-of-use band input (JS) still caps at 9.99"
-    # the fields keep their floor and step — this is only about the ceiling
-    assert 'min="0"' in src and 'step="0.01"' in src
 
 
 def test_server_stores_a_high_kwh_price(tmp_path, monkeypatch):

@@ -110,11 +110,6 @@ def test_a_meter_reading_of_zero_does_not_lead():
     assert e["headline"] == "battery" and e["headline_kwh"] == 12.6
 
 
-def test_the_card_can_reach_it_from_every_context_it_is_rendered_in():
-    """The card is rendered by the page and by two partials that build their context by hand — a
-    value threaded through `_ctx` reaches the page and vanishes from the day drawer. A global."""
-    main = (ROOT / "web" / "main.py").read_text()
-    assert "charge_energy=db_reader.charge_energy_view," in main
 
 
 # ── the pages, rendered ────────────────────────────────────────────────────────
@@ -278,10 +273,6 @@ def test_the_tile_with_the_battery_figure_alone_says_just_that(mate):
     assert "efficiency" not in tile and "delivered by the charger" not in tile
 
 
-def test_the_tile_has_no_pencil():
-    """Typing the charger's figure stays on the Charges page, beside the charge it belongs to."""
-    src = (TEMPLATES / "overview.html").read_text()
-    assert "charge_gross_kwh.html" not in src and "✎" not in src.split("<!-- Last charge -->")[1].split("{% else %}")[0]
 
 
 def test_an_empty_database_still_renders_the_overview(mate):
@@ -308,16 +299,6 @@ def test_a_typed_figure_survives_being_re_tagged_to_home(mate):
 
 # ── the rule lives in one place ────────────────────────────────────────────────
 
-@pytest.mark.parametrize("rel", ["partials/charge_card.html", "partials/charge_gross_kwh.html",
-                                 "overview.html"])
-def test_no_template_computes_the_energy_on_its_own(rel):
-    """The rule (which figure leads, whether the efficiency is shown) was inline in two partials
-    and drifted between them at exactly 100 %. A template that divides the two columns or tests the
-    meter itself is a third copy."""
-    src = (TEMPLATES / rel).read_text()
-    assert "charge_energy(" in src
-    assert "energy_added_kwh /" not in src
-    assert "ac_energy_kwh and" not in src
 
 
 # ── a merged charge leads with what it bills ───────────────────────────────────

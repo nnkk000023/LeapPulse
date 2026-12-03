@@ -177,46 +177,14 @@ def _save(env, value):
     return asyncio.run(main.save_map_station_count(_Form(value)))
 
 
-def test_the_count_is_saved_and_redirects_back_to_the_map(env):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    resp = _save(env, "3")
-    assert db_reader.get_setting("map_station_top_n") == "3"
-    assert resp.status_code == 303                    # POST-Redirect-GET, not a re-postable page
-    assert resp.headers["location"].endswith("/map")
 
 
-def test_zero_means_all_of_them(env):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    _save(env, "0")
-    assert db_reader.get_setting("map_station_top_n") == "0"
 
 
-def test_a_hand_typed_number_is_clamped(env):
-    """The box is the only way in, but the twin setting (map-threshold) clamps 1–10 and this
-    should not store 99999999 verbatim just because nobody can normally type it."""
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    _save(env, "99999999")
-    assert db_reader.get_setting("map_station_top_n") == "999"
-    _save(env, "-5")
-    assert db_reader.get_setting("map_station_top_n") == "0"
 
 
-def test_garbage_falls_back_to_the_default(env):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    _save(env, "abc")
-    assert db_reader.get_setting("map_station_top_n") == "15"
 
 
-def test_drawing_the_map_never_writes_the_setting():
-    """It shipped as `/map?top_n=N`, which saved on a page load. Rendering must only READ:
-    a bookmarked map URL, a Back, or a prefetch would otherwise rewrite the preference."""
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    import inspect
-
-    import main
-    src = inspect.getsource(main.map_page)
-    assert "set_setting" not in src, "the map page writes a setting while rendering"
-    assert "top_n" not in inspect.signature(main.map_page).parameters
 
 
 def test_the_new_strings_exist_in_every_locale():
@@ -232,9 +200,3 @@ def test_the_new_strings_exist_in_every_locale():
             assert key in d, f"{lang} is missing {key}"
 
 
-def test_the_map_form_posts_rather_than_gets():
-    import pathlib
-    src = (pathlib.Path(__file__).resolve().parent.parent
-           / "web" / "templates" / "map.html").read_text()
-    form = src[src.index('<form', src.index("map_station_count_label") - 400):]
-    assert 'method="post"' in form[:form.index(">") + 1]

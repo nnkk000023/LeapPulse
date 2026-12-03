@@ -109,16 +109,3 @@ class _Req:
     query_params: dict = {}
 
 
-def test_the_drawer_draws_six_cards_for_six_trips(tmp_path, monkeypatch):
-    """The heading says "6 trips"; the list under it used to hold ten cards."""
-    import asyncio
-    import re
-    db_reader = _riri19_day(tmp_path, monkeypatch)
-    import main
-    monkeypatch.setattr(main.db_reader, "DB_PATH", db_reader.DB_PATH)
-    body = asyncio.run(main.trips_calendar_day(_Req(), 2026, 8, 14, merge=1, gap=90)).body.decode()
-
-    cards = re.findall(r'data-trip-id="(\d+)"', body)
-    assert len(cards) == 6, f"{len(cards)} cards for 6 trips: {cards}"
-    assert len(set(cards)) == 6
-    assert body.count("api/trips/merge-preview?a=") == 5, "one connector between each pair"

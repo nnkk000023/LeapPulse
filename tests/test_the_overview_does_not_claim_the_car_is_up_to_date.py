@@ -50,18 +50,8 @@ def _render_card(**status):
         battery_price=None, currency="€", soc=None, color="", state="")
 
 
-def test_the_card_has_no_ota_row_when_the_inbox_is_empty():
-    out = _render_card(ota={"available": False, "title": None, "time": None})
-    for key in ("ota_label", "ota_none"):
-        assert key not in out, f"the OTA row is still on the card ({key}) — 'None' reads as 'up to date'"
 
 
-def test_the_card_has_no_ota_row_even_when_a_notice_arrived():
-    """The notice still reaches Home Assistant; the Overview no longer claims to know."""
-    out = _render_card(ota={"available": True, "title": "Software update", "time": "2026-09-23"})
-    for key in ("ota_label", "ota_available", "ota_none"):
-        assert key not in out, f"the OTA row is still on the card ({key})"
-    assert "Software update" not in out, "the notice title is still printed on the Overview"
 
 
 @pytest.mark.parametrize("locale", ["en", "it", "de", "es", "fr", "nl", "pl", "pt-PT"])

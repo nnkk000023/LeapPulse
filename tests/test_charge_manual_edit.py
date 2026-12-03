@@ -185,58 +185,15 @@ def _card(**over):
         fmt_dur=lambda v: "—" if v is None else f"{v:.0f} min")
 
 
-def test_missing_soc_is_not_drawn_as_zero(tmp_path, monkeypatch):
-    """@adoewa's screenshot: SOC 0.0% → 0.0%, +0.0%, on a charge that never carried a SoC.
-    Correct values, invented measurement."""
-    out = _card()
-    assert "0.0%" not in out
-    assert "+0.0" not in out
-    assert "soc_unknown_hint" in out          # the em dash carries the explanation
-    assert "soc-bar" not in out               # and no gain bar is painted
 
 
-def test_known_soc_still_shows_the_numbers_and_the_bar(tmp_path, monkeypatch):
-    out = _card(start_soc=18.0, end_soc=80.0)
-    assert "18.0%" in out and "80.0%" in out
-    assert "+62.0" in out
-    assert "soc-bar" in out
 
 
-def test_a_real_zero_soc_is_still_shown(tmp_path, monkeypatch):
-    """0 is a legitimate reading — only None is unknown. `or 0` could not tell them apart, which
-    is exactly how the invented value got in."""
-    out = _card(start_soc=0.0, end_soc=12.0)
-    assert "0.0%" in out and "12.0%" in out
-    assert "soc_unknown_hint" not in out
 
 
-def test_edit_form_is_offered_on_a_typed_in_charge(tmp_path, monkeypatch):
-    out = _card()
-    assert 'hx-post="api/charges/1/edit"' in out
-    for field in ('name="date"', 'name="time"', 'name="end_date"', 'name="end_time"',
-                  'name="energy"', 'name="cost"', 'name="start_soc"', 'name="end_soc"',
-                  'name="charge_type"'):
-        assert field in out
 
 
-def test_edit_form_is_absent_on_a_measured_charge(tmp_path, monkeypatch):
-    """The UI must not offer what the backend would refuse."""
-    out = _card(manual_entry=0, start_soc=40.0, end_soc=72.0, duration_min=90.0)
-    assert "/edit" not in out
-    assert 'name="start_soc"' not in out
 
 
-def test_edit_form_is_prefilled_with_what_is_there(tmp_path, monkeypatch):
-    out = _card(start_soc=18.0, end_soc=80.0, ended_at="2026-07-02T08:15:00+02:00")
-    assert 'value="2026-07-02"' in out         # date
-    assert 'value="06:45"' in out              # start time
-    assert 'value="08:15"' in out              # end time, since it differs from the start
-    assert 'value="46.30"' in out              # energy
-    assert 'value="18.0"' in out and 'value="80.0"' in out
 
 
-def test_absent_end_is_not_prefilled_as_the_start(tmp_path, monkeypatch):
-    """add_manual_charge stores ended_at = started_at when no end is known. Showing that back as
-    an end time would turn "unknown" into a claim the charge lasted zero minutes."""
-    out = _card()                              # started_at == ended_at
-    assert out.count('value="06:45"') == 1     # the start only

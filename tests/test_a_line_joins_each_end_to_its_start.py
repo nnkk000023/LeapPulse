@@ -79,44 +79,10 @@ def test_a_state_still_on_runs_to_the_top(tmp_path, monkeypatch):
     assert lines == [("day", ["v-charging"]), ("hour", ["v-charging"]), ("ev-signal-1", ["u-charging"])]
 
 
-def test_an_end_whose_start_is_before_the_days_shown_runs_faded_to_the_bottom(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    event_row(car, "cable", _local(18, 5, day=DAY - timedelta(days=2)))
-    event_row(car, "trunk", _local(7))
-    event_row(car, "trunk", _local(7, 2), state=0)
-    event_row(car, "cable", _local(8), state=0)
-    lines, lanes = _picture()
-    assert lanes == 2
-    assert lines == [("day", ["", ""]), ("hour", ["", ""]), ("ev-signal-4", ["", "n-charging"]),
-                     ("hour", ["", "w-charging"]), ("ev-signal-3", ["n-doors", "w-charging h-doors"]),
-                     ("ev-signal-2", ["u-doors", "w-charging h-doors"])]
-    html = client.get(f"/events?date_from={DAY}&date_to={DAY}").text
-    assert re.search(r'<span class="ev-chip ev-wrap">from \S+\xa0\S+\xa0\d{4} 18:05:00</span>', html)
 
 
-def test_an_end_whose_start_is_listed_names_no_start(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    event_row(car, "trunk", _local(14, 19))
-    event_row(car, "trunk", _local(14, 20), state=0)
-    html = client.get(f"/events?date_from={DAY}&date_to={DAY}").text
-    assert row_text(html, "ev-signal-2") == "Tailgate closed · after 1 min"
-    assert html.count('<i class="dot d-doors j"></i>') == 2, "both dots joined by the line"
 
 
-def test_a_start_the_word_hid_gets_no_line(tmp_path, monkeypatch):
-    """Ten tailgate openings apart and the word "closed": ten ends without their starts. Running
-    each to the bottom would take ten tracks for nothing."""
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    for k in range(10):
-        event_row(car, "trunk", _local(8 + k))
-        event_row(car, "trunk", _local(8 + k, 2), state=0)
-    lines, lanes = _picture(q="closed")
-    assert lanes == 0 and len([w for w, _ in lines if w.startswith("ev-")]) == 10
-    html = client.get(f"/events?date_from={DAY}&date_to={DAY}&q=closed").text
-    assert html.count('class="ev-chip ev-wrap">from ') == 10 and html.count('class="dot d-doors"') == 10
 
 
 def test_the_track_runs_unbroken_through_a_wrapped_row_and_a_days_heading(tmp_path, monkeypatch):

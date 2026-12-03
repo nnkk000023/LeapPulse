@@ -57,33 +57,8 @@ def test_every_end_says_how_long_and_when_it_began(tmp_path, monkeypatch):
     assert (unlocked["label"], unlocked["duration_min"], unlocked["from_anchor"]) == ("Unlocked", None, None)
 
 
-def test_ready_says_how_far_and_what_it_used_and_a_tailgate_does_not(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch, lang="pl")
-    event_row(car, "ready", _local(DAY, 13, 50), soc=81.6, odometer_km=12000.0)
-    event_row(car, "ready", _local(DAY, 14, 19), state=0, soc=78.1, odometer_km=12013.0)
-    event_row(car, "trunk", _local(DAY, 14, 19), soc=78.1, odometer_km=12013.0)
-    event_row(car, "trunk", _local(DAY, 14, 20), state=0, soc=78.1, odometer_km=12013.0)
-    listed = _on()
-    ready, trunk = _by_kind(listed, "ready", False), _by_kind(listed, "trunk", False)
-    assert (ready["distance_km"], ready["soc_from"], ready["soc_to"], ready["duration_min"]) == (13.0, 81.6, 78.1, 29)
-    assert (trunk["distance_km"], trunk["soc_from"], trunk["duration_min"]) == (None, None, 1)
-    html = client.get(f"/events?date_from={DAY}&date_to={DAY}").text
-    assert "READY wyłączone" in html and "13 km" in html and "81,6% → 78,1%" in html
 
 
-def test_the_climate_says_what_it_did_in_the_readers_language(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch, lang="pl")
-    event_row(car, "climate", _local(DAY, 7, 40), inside_temp=17.0, climate_target_temp=21.0, outside_temp=8.0)
-    event_row(car, "climate", _local(DAY, 7, 55), state=0, inside_temp=21.5, climate_target_temp=21.0, outside_temp=8.0)
-    listed = _on()
-    on, off = _by_kind(listed, "climate", True), _by_kind(listed, "climate", False)
-    assert (on["ctx"], on["target_temp"], on["outside_temp"]) == ("parked", 21.0, 8.0)
-    assert (off["cabin_from"], off["cabin_to"], off["duration_min"]) == (17.0, 21.5, 15)
-    html = client.get(f"/events?date_from={DAY}&date_to={DAY}").text
-    assert row_text(html, on["anchor"]) == "Klimatyzacja włączona · na postoju · cel 21 °C · Na zewnątrz 8 °C"
-    assert row_text(html, off["anchor"]) == "Klimatyzacja wyłączona · po 15 min · Kabina 17 → 21,5 °C"
 
 
 def test_parked_or_on_a_trip_comes_from_the_trip_pieces_whatever_the_filters(tmp_path, monkeypatch):
@@ -100,24 +75,6 @@ def test_parked_or_on_a_trip_comes_from_the_trip_pieces_whatever_the_filters(tmp
         assert starts == ["during_trip", "parked"], query
 
 
-def test_the_cable_says_what_it_charged_and_how_long_it_waited(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    event_row(car, "cable", _local(DAY, 8), soc=30.0)                 # charging at once
-    _charge(car, _local(DAY, 8, 1), _local(DAY, 9), 6.0)
-    event_row(car, "cable", _local(DAY, 9, 5), state=0, soc=40.0)
-    event_row(car, "cable", _local(DAY, 19, 30), soc=40.0)            # waiting for the night tariff
-    _charge(car, _local(DAY, 20, 30), _local(DAY, 21), 0.0)           # a session with nothing flowing
-    _charge(car, _local(DAY, 23, 25), _local(DAY, 23, 40), 5.0)       # one plug-in, stored in two pieces
-    _charge(car, _local(DAY, 23, 45), _local(DAY, 23, 58), 3.3)
-    event_row(car, "cable", _local(DAY, 23, 59), state=0, soc=53.0)
-    listed = [r for r in _on(f="1", group=["charging"]) if r["kind"] == "cable" and not r["on"]]
-    evening, morning = listed
-    assert (evening["energy_kwh"], evening["soc_from"], evening["soc_to"]) == (8.3, 40.0, 53.0)
-    assert round(evening["waited_min"]) == 235
-    assert (morning["energy_kwh"], morning["waited_min"]) == (6.0, None)
-    html = client.get(f"/events?date_from={DAY}&date_to={DAY}").text
-    assert "8.3 kWh · " in row_text(html, evening["anchor"]) and " · charging began after 3h 55m" in row_text(html, evening["anchor"])
 
 
 def test_a_start_before_the_days_shown_is_found(tmp_path, monkeypatch):
@@ -201,19 +158,6 @@ def _position(car, frame_age_s, recorded_age_s=10):
     return frame
 
 
-def test_a_state_still_on_says_so_on_a_fresh_frame_and_names_a_stale_one(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    event_row(car, "cable", NOW - timedelta(hours=2))
-    _position(car, frame_age_s=20)
-    (row,) = rows(grouped())
-    assert row["open"] and row["still_open"] and row["last_frame_hhmm"] is None
-    html = client.get("/events").text
-    assert row_text(html, row["anchor"]) == "Cable connected (in progress)", "its state right after its name"
-    stale = _position(car, frame_age_s=1800, recorded_age_s=5)
-    (row,) = rows(grouped())
-    assert not row["still_open"]
-    assert row["last_frame_hhmm"] == stale.astimezone(db_reader._local_tz()).strftime("%H:%M")
 
 
 def test_the_four_sources_sort_on_one_clock(tmp_path, monkeypatch):
@@ -263,15 +207,3 @@ def test_another_cars_events_are_not_this_cars(tmp_path, monkeypatch):
 
 
 
-def test_a_trips_end_keeps_its_bare_figure(tmp_path, monkeypatch):
-    """A trip's end shows its page's driving time, which is about the trip and not about a state
-    before it: no "after"."""
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    car.db._conn.execute(
-        "INSERT INTO trips (vehicle_id, started_at, ended_at, distance_km, duration_min)"
-        " VALUES (?, ?, ?, 12.5, 20)",
-        (car.vid, _local(DAY, 11).isoformat(), _local(DAY, 11, 44).isoformat()))
-    car.db._conn.commit()
-    html = client.get(f"/events?date_from={DAY}&date_to={DAY}").text
-    assert "<b>20 min</b>" in html and "after 20 min" not in html

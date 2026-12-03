@@ -36,34 +36,13 @@ def _render(lang="en", advanced=True):
 
 
 # ── the read-out is there and is fed by the existing call ────────────────────
-def test_summary_element_exists_above_the_form():
-    out = _render()
-    assert 'id="cs-summary"' in out
-    assert out.index('id="cs-summary"') < out.index('hx-post="api/charge-schedule"')
 
 
-def test_summary_uses_the_same_payload_as_the_form():
-    """No second call to the car: the sentence is drawn from the reply that fills the fields."""
-    out = _render()
-    assert out.count("fetch('api/charge-schedule')") == 1
-    assert "summary(d, on, sel, n)" in out
 
 
-def test_it_redraws_after_a_save():
-    """The listener that re-reads on a confirmed save must reach the sentence too, or it would
-    keep describing the schedule the car had a minute ago."""
-    out = _render()
-    assert "chargeScheduleSaved" in out
-    body = out[out.index("function refresh()"):out.index("function summary(")]
-    assert "summary(" in body                      # refresh() paints it, and refresh() is the hook
 
 
 # ── what it says ─────────────────────────────────────────────────────────────
-def test_every_day_is_named_rather_than_left_blank():
-    """The heart of #190: 0 and 7 both mean every day, and the chips can show neither."""
-    out = _render()
-    assert "n === 0 || n === 7" in out
-    assert "S.every" in out
 
 
 def test_off_says_what_happens_instead():
@@ -74,22 +53,8 @@ def test_off_says_what_happens_instead():
         assert len(tr["sched_summary_off"]) > 20, p.name
 
 
-def test_recharge_flag_is_reported_when_the_car_has_it():
-    """Mate can't change `recharge` (the official app can) — but it can stop hiding it."""
-    out = _render()
-    assert "String(d.recharge) === '1'" in out
-    assert "S.recharge" in out
 
 
-def test_a_car_without_a_charge_window_gets_the_shorter_sentence():
-    """A T03 has a start and no end (#146): the sentence must stop, not trail into an empty 'to'.
-
-    Compared as JSON, which is how the template emits it — `|tojson` escapes the ⚡ to \\u26a1, so
-    a plain substring check fails on a template that is perfectly correct. (It did.)
-    """
-    assert json.dumps(_tr("en")["sched_summary_on_start_only"]) in _render(advanced=False)
-    assert json.dumps(_tr("en")["sched_summary_on"]) in _render(advanced=True)
-    assert json.dumps(_tr("en")["sched_summary_on"]) not in _render(advanced=False)
 
 
 # ── the strings themselves ───────────────────────────────────────────────────

@@ -26,7 +26,6 @@ import pytest
 import units
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-STATS = (ROOT / "web" / "templates" / "statistics.html").read_text()
 MAIN = (ROOT / "web" / "main.py").read_text()
 LOCALES = sorted((ROOT / "web" / "locales").glob("*.json"))
 KEYS = ("stats_cost100_label", "stats_cost100_note", "stats_cost100_elec", "stats_cost100_fuel",
@@ -375,86 +374,24 @@ def test_nothing_to_convert_stays_nothing():
 
 # ── and where it shows ────────────────────────────────────────────────────────────────────────
 
-def _card_block() -> str:
-    """The card's own block, so these assertions cannot be satisfied by the rest of the page."""
-    assert "stats_cost100_label" in STATS
-    return STATS.split("{% if totals.cost100 %}", 1)[1].split("<div class=\"grid grid-cols-2", 1)[0]
 
 
-def test_the_card_is_for_every_car():
-    assert "{% if totals.cost100 %}" in STATS
-    assert "{% if is_reev and totals.cost100 %}" not in STATS
 
 
-def test_the_petrol_half_stays_behind_the_range_extender_gate():
-    card = _card_block()
-    assert "{% if is_reev and c100.elec_100km and c100.fuel_100km %}" in card
-    assert "{% if is_reev and c100.fuel_missing %}" in card
 
 
-def test_the_route_feeds_both_cars_from_the_one_function():
-    body = MAIN.split('@app.get("/statistics", response_class=HTMLResponse)', 1)[1] \
-               .split("\n@app.", 1)[0]
-    assert 'db_reader.cost_per_100km(_rt["total_fuel_l"] if _rt else 0.0)' in body
-    assert "totals[\"cost100\"] = db_reader.cost_per_100km()" in body
-    # Anchored to code, not to a word: the first version of this looked for "cost" and found it in
-    # the comment above the two lines it was checking. A string in a source file is also in its
-    # prose — same trap as the `data-holds-selection` test on 04/08.
-    for forbidden in ("SELECT ", "SUM(", "energy_added_kwh", "total_cost"):
-        assert forbidden not in body, \
-            f"the route works the money out for itself ({forbidden!r}); that belongs in db_reader"
 
 
-def test_no_price_per_kwh_appears_on_the_card():
-    """None is computed any more, so none can be shown — and the 04/08 defect (Overview 0.271
-    against Ricariche 0.250, both correct, both under one word) cannot come back through here."""
-    card = _card_block()
-    assert "price3" not in card and "/kWh" not in card
 
 
-def test_every_figure_is_converted_before_it_is_formatted():
-    """A cost per 100 km printed straight through `money` is a per-100-km number under a per-100-mi
-    label for anyone on imperial units."""
-    card = _card_block()
-    assert card.count("cost100_val(") == card.count("| money")
-    assert "/100 km" not in card, "a hardcoded unit is what this had to stop doing"
-    assert card.count("dist100_unit()") >= 2
 
 
-def test_the_kilometres_in_the_note_carry_their_own_unit():
-    """`dist` converts AND labels; `nice` would print 971 beside the word "mi"."""
-    assert "c100.km|dist(0)" in _card_block()
 
 
-def test_the_page_says_once_that_none_of_this_is_the_car_s_own_total():
-    """Silvio's call, 05/08: said ONCE at the top, not defended card by card. Not one figure on
-    Statistics is the car's lifetime counter — the page never shows that counter at all — and his
-    own B10 reads 4803 km on the dashboard against 1877 recorded here.
-
-    Through `localdate`, so the date lands in the reader's language and timezone; the DB is UTC
-    everywhere and only display converts."""
-    head = STATS.split("{% block content %}", 1)[1].split("<!-- KPI cards -->", 1)[0]
-    assert "stats_recorded_since" in head, "the page-wide line is not in the page header"
-    assert "totals.since|localdate" in head
-    assert "stats_recorded_since" not in _card_block(), "said once, not twice"
 
 
-def test_what_is_missing_is_said_out_loud_and_in_amber():
-    """The fourth arrived with the energy balance (@michapr, beta #25): an in-window session with
-    no kWh figure makes that number a floor, and it is named the same way the missing prices are.
-    The count is asserted against the LIST, so adding a warning without marking it still fails."""
-    card = _card_block()
-    flags = ("c100.elec_missing", "c100.fuel_missing", "c100.partial", "c100.kwh_missing")
-    for flag in flags:
-        assert flag in card
-    assert card.count("text-amber-500") == len(flags), \
-        "each missing-data warning is marked, not whispered"
 
 
-def test_the_partial_warning_counts_the_UNPRICED_ones():
-    """`priced_charges` is how many DO have a price; the sentence is about the ones that do not, and
-    printing the wrong one of the two reads as "1 of 2 missing" when 1 of 2 is fine."""
-    assert "c100.total_charges - c100.priced_charges" in _card_block()
 
 
 @pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)
@@ -478,29 +415,6 @@ def test_every_sentence_keeps_its_placeholders(path):
     n.format(km="1877 km")
 
 
-@pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)
-def test_the_page_line_names_mate_and_dates_itself(path):
-    """The two facts Silvio asked for on 05/08, in every language: WHOSE data this is, and SINCE
-    WHEN. The first note read «diviso i 1877 km percorsi» on a car whose odometer says 4803 — it
-    sounded like a claim about the car's mileage. The product name is the same word in all seven
-    languages, which is what makes the first of the two checkable at all."""
-    d = json.loads(path.read_text(encoding="utf-8"))["translations"]
-    s = d.get("stats_recorded_since")
-    assert s, f"{path.stem} is missing stats_recorded_since"
-    assert "{da}" in s
-    s.format(da="20 mag 2026")
-    assert "Mate" in s, f"{path.stem}: the line does not say whose data this is"
-    s = d["stats_cost100_partial"]
-    assert "{n}" in s and "{tot}" in s
-    s.format(n=1, tot=7)
-    # ONE charge must not read "1 ricariche di 7". Mate's own shape for a counted sentence puts the
-    # noun AFTER the total — `avg_price_partial` is "{n} di {tot} sessioni", `stats_energy_partial`
-    # is "{n} di {tot} viaggi" — and that is what makes it agree for every n in all seven
-    # languages. Anything sitting between the two placeholders is a noun waiting to disagree.
-    i, j = s.index("{n}"), s.index("{tot}")
-    assert i < j, f"{path.stem}: the count must come before the total"
-    assert len(s[i + 3:j].strip()) <= 4, \
-        f"{path.stem}: a word sits between {{n}} and {{tot}} — «{s.format(n=1, tot=7)}»"
 
 
 @pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)

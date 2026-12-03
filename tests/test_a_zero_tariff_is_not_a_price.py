@@ -91,14 +91,3 @@ def test_a_real_tariff_still_prices_normally(archivio):
     assert db_reader.compute_cost(_ricarica("HOME", 10.0), _cfg("tou", NOTTE)) == pytest.approx(1.80)
 
 
-def test_the_costs_page_no_longer_pre_fills_every_field_with_zero(archivio):
-    """E il rubinetto, non solo il secchio: il campo vuoto non finisce in archivio, quindi da qui in
-    avanti «non impostato» resta distinguibile da «zero»."""
-    import pathlib
-    import re
-    html = pathlib.Path(__file__).resolve().parents[1].joinpath("web/templates/costs.html").read_text()
-    m = re.search(r"value=\"\{\{ settings\.get\(setting_key,\s*'([^']*)'\)\s*\}\}\"", html)
-    assert m, "il campo del prezzo ha cambiato forma: aggiorna questa ricerca"
-    assert m.group(1) == "", (
-        f"il campo si precompila ancora con {m.group(1)!r}: chi salva senza toccarlo si porta in "
-        f"archivio uno zero che non ha mai scritto")

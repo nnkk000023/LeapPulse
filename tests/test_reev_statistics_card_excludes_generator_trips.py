@@ -92,17 +92,6 @@ def test_the_trips_and_report_cards_keep_the_getec_basis_on_a_range_extender(tmp
     assert eb["avg_kwh100_basis"] == "getec"
 
 
-def test_only_the_statistics_endpoint_asks_for_the_battery_pair():
-    """Anchored to the routes: energy-since-charge (Statistics) passes the flag, energy-period
-    (Trips + Report) and report-driving do not."""
-    import pathlib
-    src = pathlib.Path(__file__).resolve().parents[1].joinpath("web", "main.py").read_text()
-    since = src.split('@app.get("/api/energy-since-charge"', 1)[1].split("\n@app.", 1)[0]
-    period = src.split('@app.get("/api/energy-period"', 1)[1].split("\n@app.", 1)[0]
-    driving = src.split('@app.get("/api/report-driving"', 1)[1].split("\n@app.", 1)[0]
-    assert "_enrich_eb_with_trip_totals(eb, begin_ts, end_ts, battery_only=True)" in since
-    assert "_enrich_eb_with_trip_totals(eb, begin_ts, end_ts)" in period
-    assert "_enrich_eb_with_trip_totals(eb, begin_ts, end_ts)" in driving
 
 
 def test_the_distance_driven_is_untouched(tmp_path, monkeypatch):

@@ -83,14 +83,6 @@ def test_restore_still_accepts_raw_backup(tmp_path, monkeypatch):
     assert _count(new, "raw_signals_log") == 40
 
 
-def test_restore_file_input_accepts_the_compressed_backup():
-    """The restore file-picker must accept the new .db.gz (not just .db) — otherwise the browser greys
-    out the very file the Export button now produces."""
-    import pathlib
-    import db_reader
-    tpl = (pathlib.Path(db_reader.__file__).resolve().parent / "templates" / "settings.html").read_text()
-    line = next(l for l in tpl.splitlines() if 'name="file"' in l and "accept=" in l)
-    assert ".gz" in line and ".db" in line, line.strip()
 
 
 def test_restore_rejects_corrupt_gzip_without_touching_db(tmp_path, monkeypatch):

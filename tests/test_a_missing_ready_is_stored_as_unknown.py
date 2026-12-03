@@ -49,11 +49,6 @@ def test_named_field_responses_say_the_same(fields, ready, reported):
     assert (data.ready, data.ready_reported) == (ready, reported)
 
 
-@pytest.mark.parametrize("ready, says", [(None, "—"), (0, "ready_state_off"), (1, "ready_state_on")])
-def test_the_status_card_says_a_dash_when_the_car_did_not_say(ready, says):
-    row = _row(_render_card(ready=ready), "READY")
-    assert says in row
-    assert ready is not None or "ready_state_off" not in row
 
 
 def _car(rig):

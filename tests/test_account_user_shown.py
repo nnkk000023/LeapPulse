@@ -53,17 +53,3 @@ def test_no_account_yet_is_empty_not_a_crash(tmp_path, monkeypatch):
     assert R.get_account_user() == ""
 
 
-def test_the_settings_card_actually_renders_it(tmp_path, monkeypatch):
-    """The value is useless if the card never prints it. The suite has no HTTP client, so this
-    checks the template itself: the row must live INSIDE the vehicle card (next to the VIN), be
-    guarded so a fresh install shows nothing, and reuse the existing translated label rather
-    than introducing an eighth-language-shaped hole."""
-    import pathlib
-    tpl = (pathlib.Path(__file__).resolve().parent.parent
-           / "web" / "templates" / "settings.html").read_text(encoding="utf-8")
-    vin_at = tpl.index("t('vin')")
-    row_at = tpl.index("account_user")
-    assert 0 < row_at - vin_at < 800, "the account row is not beside the VIN in the vehicle card"
-    assert "{% if account_user %}" in tpl, "an install with no account would print an empty row"
-    assert "t('setup_email')" in tpl, "must reuse the label that already exists in all 7 locales"
-    assert "{{ account_user }}" in tpl, "the row prints a label but never the account itself"

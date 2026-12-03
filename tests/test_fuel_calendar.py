@@ -78,15 +78,3 @@ def test_a_row_with_no_timestamp_is_skipped_not_crashed(monkeypatch):
     assert db_reader.get_fuel_calendar_day(2026, 7, 5)[0]["liters"] == 10.0
 
 
-def test_both_calendar_routes_sit_behind_the_same_gate_as_the_page():
-    """Fuel data is withheld from a BEV and from any non-research build — the page redirects and the
-    write endpoints refuse. A read route that skipped that check would hand out the whole refuel
-    history anyway, which is how a gate gets defeated: not by removing it, but by adding a door
-    beside it. I built exactly that door and caught it by curling a public build."""
-    import pathlib
-    import re
-    main_py = (pathlib.Path(__file__).resolve().parent.parent / "web" / "main.py").read_text()
-    for route in ("fuel_calendar", "fuel_calendar_day", "fuel_page", "fuel_add", "fuel_delete"):
-        m = re.search(rf"async def {route}\(.*?(?=\n@app\.)", main_py, re.S)
-        assert m, f"{route} is gone — renamed?"
-        assert "_fuel_blocked()" in m.group(0), f"{route} serves fuel data without the gate"

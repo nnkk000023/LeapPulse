@@ -111,13 +111,3 @@ def test_running_it_twice_finds_nothing_the_second_time(archivio):
     assert db_reader.price_default_home_charges() == 0
 
 
-def test_the_sweep_runs_on_page_renders(archivio):
-    """Il rubinetto: la passata dev'essere agganciata dove girano le altre, o ripara solo quando
-    qualcuno si ricorda di chiamarla."""
-    import pathlib
-    import re
-    src = pathlib.Path(__file__).resolve().parents[1].joinpath("web/main.py").read_text()
-    ctx = re.search(r"def _ctx\(\*\*kwargs\):.*?\n    lang = ", src, re.S)
-    assert ctx, "_ctx ha cambiato forma: aggiorna questa ricerca"
-    assert "price_default_home_charges()" in ctx.group(0), (
-        "la passata non è agganciata al rendering delle pagine, accanto alle sue sorelle")

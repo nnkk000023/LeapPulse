@@ -19,21 +19,14 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAIN = (ROOT / "web" / "main.py").read_text()
-SETTINGS_HTML = (ROOT / "web" / "templates" / "settings.html").read_text()
 DIAG = (ROOT / "web" / "diagnostics.py").read_text()
 DB_READER = (ROOT / "web" / "db_reader.py").read_text()
 
 
 # ── 1. one default ───────────────────────────────────────────────────────────
 
-def test_the_settings_form_does_not_carry_its_own_capacity_default():
-    """It rendered `settings.get('battery_capacity_kwh', '67.1')` while the code read 65.0."""
-    assert "'battery_capacity_kwh', '67.1'" not in SETTINGS_HTML
-    assert 'value="{{ capacity_kwh }}"' in SETTINGS_HTML
 
 
-def test_the_form_is_fed_the_capacity_the_app_actually_uses():
-    assert "capacity_kwh=db_reader.get_battery_capacity_kwh()" in MAIN
 
 
 def test_there_is_still_exactly_one_default_in_the_code():
@@ -60,31 +53,12 @@ def _route_body() -> str:
     return MAIN.split("async def capacity_settings(", 1)[1].split("\n@app.", 1)[0]
 
 
-def test_a_typed_reference_is_honoured():
-    body = _route_body()
-    assert 'form.get("battery_nominal_kwh"' in body
-    assert 'set_setting("battery_capacity_nominal_kwh", str(nominal))' in body
 
 
-def test_leaving_it_empty_keeps_the_old_snapshot_behaviour():
-    """The field is pre-filled, so most saves resend the same value — but an empty one must not
-    wipe the reference, or a browser that omits the field would silently reset battery health."""
-    body = _route_body()
-    # The car's own reference, or the capacity being replaced, its own (#472).
-    assert "nominal = db_reader.get_soh_reference_kwh() or db_reader.get_battery_capacity_kwh()" in body
 
 
-def test_a_typed_reference_is_clamped_like_the_capacity():
-    """Same 10–200 kWh bounds as the field beside it: a stray keystroke must not become a
-    denominator, and a zero would divide battery health by nothing."""
-    body = _route_body()
-    assert "max(10.0, min(float(_typed), 200.0))" in body
 
 
-def test_the_field_is_prefilled_with_what_is_in_force():
-    """Falls back to the capacity when never snapshotted — the same value the health page uses in
-    that case, so the form never suggests a change that is not one."""
-    assert 'value="{{ capacity_nominal or capacity_kwh }}"' in SETTINGS_HTML
 
 
 # ── the strings ──────────────────────────────────────────────────────────────

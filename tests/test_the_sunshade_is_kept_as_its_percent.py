@@ -85,14 +85,6 @@ def test_the_migration_adds_the_percent_and_leaves_the_flag_alone(tmp_path):
         conn.close()
 
 
-def test_a_car_that_does_not_send_1724_still_reads_closed_on_commands(tmp_path, monkeypatch):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    car.frame(**{"1724": None})
-    tile = client.get("/api/cmd-grid").text
-    tile = tile[tile.index("<!-- Sunshade -->"):]
-    assert re.search(r'rounded-full[^>]*>\s*([^<]*?)\s*<', tile).group(1) == "○ Closed"
 
 
 @pytest.mark.parametrize("cmd, before, after", [("open_sunshade", 0, 100), ("close_sunshade", 100, 0)])

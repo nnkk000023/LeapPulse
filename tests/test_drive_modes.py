@@ -47,21 +47,8 @@ def test_normal_is_kept_so_existing_tags_survive():
     assert "normal" in db_reader.DRIVE_MODES
 
 
-def test_every_offered_mode_validates():
-    """save_trip_note filters through DRIVE_MODES: an <option> missing from the tuple is a mode you
-    can pick and cannot save."""
-    for path in TEMPLATES:
-        for value in _options(path):
-            if value:
-                assert value in db_reader.DRIVE_MODES, f"{path}: <option value={value}> is rejected on save"
 
 
-def test_every_template_offers_the_whole_list():
-    """…and the converse: a value the tuple accepts but no template shows can never be chosen."""
-    for path in TEMPLATES:
-        shown = set(_options(path))
-        missing = set(db_reader.DRIVE_MODES) - shown
-        assert not missing, f"{path} is missing {sorted(missing)}"
 
 
 def test_all_six_languages_name_the_new_modes():

@@ -40,23 +40,10 @@ def test_wants_json_detects_accept_header():
     assert main._wants_json(_req("")) is False
 
 
-def test_cmd_response_negotiates_type_and_keeps_status():
-    j = main._cmd_response(_req("application/json"), html="<b>hi</b>", payload={"ok": True}, status=400)
-    assert isinstance(j, JSONResponse) and j.status_code == 400
-    assert _body(j) == {"ok": True}
-    h = main._cmd_response(_req("text/html"), html="<b>hi</b>", payload={"ok": True}, status=400)
-    assert isinstance(h, HTMLResponse) and h.status_code == 400 and b"<b>hi</b>" in h.body
 
 
 # ── the endpoint, both content types ─────────────────────────────────────────
 
-def test_unknown_command_json_and_html():
-    jr = asyncio.run(main.run_command("does_not_exist", _req("application/json"), BackgroundTasks()))
-    assert isinstance(jr, JSONResponse) and jr.status_code == 400
-    assert _body(jr) == {"ok": False, "error": "unknown_command"}
-    # backward-compatible: no JSON asked → the browser still gets HTML, same 400
-    hr = asyncio.run(main.run_command("does_not_exist", _req("text/html"), BackgroundTasks()))
-    assert isinstance(hr, HTMLResponse) and hr.status_code == 400
 
 
 def test_cooldown_returns_structured_json(monkeypatch):

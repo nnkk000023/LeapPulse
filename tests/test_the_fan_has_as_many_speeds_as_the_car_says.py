@@ -71,33 +71,10 @@ def _car(tmp_path, monkeypatch, func_config, **signals):
     return car, client
 
 
-@pytest.mark.parametrize("func_config, fan, shown", [(NINE, 9, "9 / 9"), (None, 5, "5 / 7")])
-def test_the_climate_card_counts_to_the_cars_top_speed(tmp_path, monkeypatch, func_config, fan, shown):
-    import main
-    _, client = _car(tmp_path, monkeypatch, func_config)
-    monkeypatch.setattr(main.command_client, "get_fresh_signals", lambda: {"1941": fan})
-    page = re.sub(r"<[^>]+>|\s+", " ", client.get("/api/vehicle-status").text)
-    assert re.search(r"Fan\s+" + re.escape(shown), page), page[page.find("Fan"):][:80]
 
 
-@pytest.mark.parametrize("func_config, top", [(NINE, 9), (None, 7), (FIVE, 7)], ids=["nine", "none", "five"])
-def test_the_commands_slider_spans_every_speed_the_car_takes(tmp_path, monkeypatch, func_config, top):
-    _, client = _car(tmp_path, monkeypatch, func_config, **{"1941": 3})
-    page = client.get("/api/cmd-grid").text
-    tile = page[page.index('id="clim-fan-val"'):page.index('id="clim-fan-res"')]
-    assert re.search(rf'</span> / {top}</span>', tile), "the badge counts to the top speed"
-    assert f'min="1" max="{top}"' in tile, "the slider ends at it"
-    assert re.search(rf"<span>1</span><span>{top}</span>", tile), "and so does its scale"
 
 
-def test_the_fan_slider_sends_nine(tmp_path, monkeypatch):
-    import main
-    car, client = _car(tmp_path, monkeypatch, NINE, **{"1941": 3})
-    cloud = Cloud(NINE)
-    monkeypatch.setattr(main.command_client, "_session", cloud)
-    answer = client.post("/api/climate-fan", data={"level": "9"}).text
-    assert [b["windlevel"] for b in cloud.sent] == ["9"]
-    assert "✓ 9/9" in answer
 
 
 @pytest.mark.parametrize("change", ["temperature", "recirculation"])

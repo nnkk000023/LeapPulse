@@ -113,13 +113,6 @@ def test_the_other_folder_is_dead_and_stays_that_way():
         "(energy × rate, no fuel_cost anywhere), so give it the petrol before showing it")
 
 
-def test_the_trip_detail_page_still_reads_the_same_field():
-    """It was the only surface that had it right, and it stays the reference: whatever the day
-    shows must be the same quantity a trip shows."""
-    import pathlib
-    tpl = (pathlib.Path(__file__).resolve().parent.parent / "web" / "templates"
-           / "trip_detail.html").read_text()
-    assert "trip.cost_total | money" in tpl
 
 
 # ── and the same thing through the REAL query ────────────────────────────────

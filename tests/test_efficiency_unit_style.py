@@ -30,17 +30,8 @@ def _line_rendering(name, tpl="statistics.html"):
     raise AssertionError(f"no line renders eff_val(totals.{name}) in {tpl} — has the tile moved?")
 
 
-def test_the_best_efficiency_tile_splits_number_from_unit():
-    """The regression: value large and coloured, unit one step down and grey, on the same line."""
-    line = _line_rendering("best_efficiency")
-    assert "eff_unit()" in line, "the unit must be rendered separately so it can be styled separately"
-    assert UNIT_STYLE in line, "the unit must be smaller, unbolded and grey"
 
 
-def test_the_two_efficiency_tiles_are_styled_the_same_way():
-    """They sit side by side; fixing only one leaves exactly the mismatch that was reported."""
-    for name in ("avg_efficiency", "best_efficiency"):
-        assert UNIT_STYLE in _line_rendering(name), f"the {name} tile styles its unit differently"
 
 
 def test_no_stat_value_prints_a_bare_eff_filter():

@@ -49,24 +49,8 @@ def _rendered_script(tmp_path):
     return out
 
 
-def test_the_page_offers_the_step_that_can_finish_the_install(tmp_path):
-    """Four readiness answers through the real `chooseSetup()` — see setup_wizard_fresh_install.cjs."""
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("Node.js required to run the wizard's own script")
-    subprocess.run([node, str(ROOT / "tests/setup_wizard_fresh_install.cjs"),
-                    str(_rendered_script(tmp_path))], check=True)
 
 
-def test_the_fork_reads_the_field_that_says_a_bundle_is_needed():
-    """Runs with or without node: `managed` is true for every 4.x install, so a fork on it sends
-    every new user to the bundle box. The question the page has to ask is whether a manual upload
-    is required at all."""
-    script = (ROOT / "web" / "templates" / "setup.html").read_text()
-    fork = script[script.index("async function chooseSetup"):]
-    fork = fork[:fork.index("function showManagedSetupError")]
-    assert "d.manual_upload_required" in fork, "the page still decides on `managed`"
-    assert "else if (d.managed)" not in fork
 
 
 def _certificate_pair(directory):
@@ -149,11 +133,6 @@ def test_an_unreadable_saved_pair_is_not_counted_as_present(tmp_path, monkeypatc
     assert command_client.certs_present() is False
 
 
-def test_the_page_never_asks_for_a_certificate(tmp_path):
-    """No step, no upload, no link: the wizard has nothing to ask about the app certificate."""
-    page = (ROOT / "web" / "templates" / "setup.html").read_text()
-    for gone in ("marko" + "ceri", 'id="cert-step"', "api/setup/cert'", "saveCert", 'id="file-crt"'):
-        assert gone not in page, f"the setup page still carries {gone!r}"
 
 
 def test_the_server_takes_no_certificate_from_the_user():

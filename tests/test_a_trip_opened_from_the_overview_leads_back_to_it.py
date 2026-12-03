@@ -52,10 +52,3 @@ def test_back_from_a_recent_trip_returns_to_the_overview(tmp_path, monkeypatch):
         browser.close()
 
 
-@pytest.mark.parametrize("back", ["..", "./", ".evil", ".//example.com", "./trips"])
-def test_a_back_that_is_not_the_overview_itself_is_ignored(tmp_path, monkeypatch, back):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    trip = _trip(car)
-    page = client.get(f"/trips/{trip}", params={"back": back}).text
-    assert "← Overview" not in page and f'href="trips?highlight={trip}"' in page

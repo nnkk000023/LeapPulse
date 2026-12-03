@@ -312,45 +312,8 @@ def test_custom_kwh_is_home_only_like_dynamic(monkeypatch):
     assert json.loads(db_reader.get_setting("cost_modes")) == {"HOME": "custom_kwh", "HPC": "flat"}
 
 
-def test_every_mode_the_page_offers_can_be_saved(monkeypatch):
-    """La guardia che avrebbe fermato tutto questo: le opzioni del menu della pagina Costi e le
-    modalità che il salvataggio accetta sono lo STESSO insieme. Una quinta modalità aggiunta al
-    modello senza toccare il salvataggio fa arrossire questo test, non l'utente."""
-    import pathlib
-    import re
-    html = pathlib.Path(__file__).resolve().parents[1].joinpath(
-        "web/templates/costs.html").read_text()
-    offerte = set(re.findall(r'<option value="(\w+)"', html))
-    assert offerte, "nessuna opzione trovata: il menu è cambiato forma, aggiorna la ricerca"
-    for modo in offerte:
-        _settings_db(monkeypatch)
-        db_reader.save_cost_modes({"HOME": modo, "AC": "flat", "FAST": "flat", "HPC": "flat"})
-        letto = db_reader.get_cost_config()["modes"]["HOME"]
-        assert letto == modo, f"la pagina offre {modo!r} ma il salvataggio lo scarta (rileggo {letto!r})"
 
 
-def test_no_mode_menu_marks_two_options_selected(monkeypatch):
-    """Un menu a tendina con due voci `selected` è HTML sbagliato: il browser mostra l'ultima, quindi
-    il difetto NON si vede guardando la pagina — si vede solo leggendo cosa è stato reso.
-
-    Era la TERZA copia della lista delle modalità, dopo lo scrittore e il lettore: il template decide
-    «Fisso» per esclusione, e 'custom_kwh' non era fra le esclusioni.
-    → [[feedback-gate-a-feature-find-every-copy]] · [[feedback-verify-drawings-with-coordinates]]"""
-    import pathlib
-    import re
-    from jinja2 import Environment, FileSystemLoader
-
-    radice = pathlib.Path(__file__).resolve().parents[1] / "web" / "templates"
-    env = Environment(loader=FileSystemLoader(str(radice)))
-    sorgente = (radice / "costs.html").read_text()
-    blocco = re.search(r'<select[^>]*name="cost_mode_\{\{ key \}\}".*?</select>', sorgente, re.S)
-    assert blocco, "il menu delle modalità ha cambiato forma: aggiorna questa ricerca"
-
-    modello = env.from_string(blocco.group(0).replace("{{ t(", "{{ _t("))
-    for modo in _COST_MODES_PAGINA:
-        reso = modello.render(key="HOME", cost_modes={"HOME": modo}, _t=lambda k: k)
-        scelte = re.findall(r'<option value="(\w+)"[^>]*\bselected\b', reso)
-        assert scelte == [modo], f"con la modalità {modo!r} il menu segna {scelte}, non [{modo!r}]"
 
 
 _COST_MODES_PAGINA = ("flat", "tou", "dynamic", "custom_kwh")

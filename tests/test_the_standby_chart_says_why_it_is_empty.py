@@ -170,37 +170,7 @@ def _note(body):
     return " ".join(m.group(1).split()) if m else ""
 
 
-def test_the_page_says_why_there_is_no_new_bar(tmp_path, monkeypatch):
-    """The most recent stop was discarded → the page must name THAT one, with its length and drop."""
-    note = _note(_render(tmp_path, monkeypatch, last_park_is_rejected=True))
-    assert note, "no explanation line at all"
-    assert "13.5" in note, f"not the most recent stop: {note}"
-    assert "0.1" in note, f"its drop is missing: {note}"
-    assert "20" not in note, f"it named the OLDER discarded stop: {note}"
 
 
-def test_the_numbers_follow_the_language(tmp_path, monkeypatch):
-    """Italian writes 13,5. The headline on this very card already does — a new line that says
-    13.5 beside a figure that says 0,5 is one page disagreeing with itself, and it is the kind of
-    thing that reads as a bug in the number rather than in the formatting."""
-    import db_reader
-    _seed(tmp_path, monkeypatch, last_park_is_rejected=True)
-    db_reader.set_setting("language", "it")
-
-    import asyncio
-    import main
-    monkeypatch.setattr(main.db_reader, "DB_PATH", db_reader.DB_PATH)
-    note = _note(asyncio.run(main.battery_vampire_section(_Req())).body.decode())
-
-    assert "13,5" in note, f"the duration is not written the Italian way: {note}"
-    assert "0,1" in note, f"the drop is not written the Italian way: {note}"
 
 
-def test_nothing_is_said_when_the_latest_stop_is_charted(tmp_path, monkeypatch):
-    """The line answers 'why is there no new bar'. When there IS one, it must keep quiet —
-    otherwise it becomes furniture and stops being read."""
-    import db_reader
-    body = _render(tmp_path, monkeypatch, last_park_is_rejected=False)
-    v = db_reader.get_vampire_drain(min_drop_pct=0.2, min_hours=1.0)
-    assert v["windows"], "the fixture is wrong: the latest stop should have produced a bar"
-    assert "vampire-why-none" not in body

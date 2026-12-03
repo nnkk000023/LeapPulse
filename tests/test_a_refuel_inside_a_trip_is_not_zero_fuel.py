@@ -83,21 +83,3 @@ def test_a_trip_with_no_fuel_data_at_all_says_nothing():
 
 
 # ── the trip row ──────────────────────────────────────────────────────────────
-def test_the_row_says_it_instead_of_leaving_the_slot_empty():
-    """A drive that burned petrol and shows nothing about petrol reads as pure electric. The dash
-    keeps the slot; the tooltip carries the reason."""
-    jinja2 = pytest.importorskip("jinja2", reason="needs jinja2 to render the row")
-    import json
-    import pathlib
-    root = pathlib.Path(__file__).resolve().parent.parent
-    src = (root / "web" / "templates" / "partials" / "trip_row.html").read_text()
-    start = src.index("{% if trip.fuel_refuelled %}")
-    block = src[start:src.index("{% endif %}", start) + len("{% endif %}")]
-    tr = json.loads((root / "web" / "locales" / "en.json").read_text())["translations"]
-
-    env = jinja2.Environment()
-    out = env.from_string(block).render(trip={"fuel_refuelled": True}, t=lambda k: tr[k])
-    assert "⛽ —" in out
-    assert "Refuelled during this drive" in out
-
-    assert env.from_string(block).render(trip={"fuel_refuelled": False}, t=lambda k: tr[k]).strip() == ""

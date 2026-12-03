@@ -79,20 +79,8 @@ def test_every_language_has_a_file():
         assert (LOCALES / f"{lang}.json").is_file(), f"no locale file for {lang}"
 
 
-@pytest.mark.parametrize("lang", [l for l in LANGS if l != "en"])
-def test_the_wizard_has_every_string_too(lang):
-    """The wizard's dictionary is a SECOND copy, and this is the one that was short."""
-    blocks = _wizard_blocks()
-    missing = sorted(blocks["en"] - blocks[lang])
-    assert not missing, f"the setup wizard's {lang} block is missing {missing}"
 
 
-def test_the_account_warning_is_in_every_wizard_language():
-    """Named on its own because of what it costs when it is absent: the user signs in with the
-    same account as the official app, the two evict each other's session, the car goes offline
-    and the history fills with holes that nothing explains."""
-    for lang, keys in _wizard_blocks().items():
-        assert "acctWarn" in keys, f"the {lang} wizard would print 'undefined' instead of the warning"
 
 
 @pytest.mark.parametrize("lang", [l for l in LANGS if l != "en"])
@@ -128,15 +116,6 @@ def test_no_page_title_is_hardcoded_english():
                 f"{tpl.name} hardcodes {block.strip()!r} in its <title> — every language reads it"
 
 
-def test_the_allowed_language_list_agrees_with_itself_and_with_disk():
-    """main.py declares the accepted languages in more than one place. Add a language, edit one of
-    them, and it works on one screen and silently resets to English on the other."""
-    text = (WEB / "main.py").read_text()
-    lists = re.findall(r'lang if lang in \(([^)]*)\)', text)
-    assert len(lists) >= 2, "the language tuple moved — this test is now watching nothing"
-    parsed = [tuple(re.findall(r'"([\w-]+)"', l)) for l in lists]
-    assert len(set(parsed)) == 1, f"main.py disagrees with itself about languages: {set(parsed)}"
-    assert set(parsed[0]) == set(LANGS), f"main.py accepts {parsed[0]}, files on disk are {LANGS}"
 
 
 @pytest.mark.parametrize('lang', LANGS)

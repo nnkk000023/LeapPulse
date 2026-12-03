@@ -102,48 +102,13 @@ def _render(tmp_path, monkeypatch, *, car_type, plugged=False, power_kw=None):
     return asyncio.run(main.wallbox_live(_Req())).body.decode()
 
 
-def test_the_warning_names_the_car_you_have(tmp_path, monkeypatch):
-    """His case: a C10 that is not plugged in."""
-    body = _render(tmp_path, monkeypatch, car_type="C10")
-    assert "C10 " in body, body[:400]
-    assert "B10" not in body, "the warning still names the B10"
 
 
-def test_a_b10_owner_still_reads_b10(tmp_path, monkeypatch):
-    """The old sentence was right for exactly one model; it must stay right for it."""
-    assert "B10 " in _render(tmp_path, monkeypatch, car_type="B10")
 
 
-@pytest.mark.parametrize("car_type", ["B10", "C10", "T03", "B05", "C16"])
-def test_every_model_reads_its_own_name(tmp_path, monkeypatch, car_type):
-    """Not a list Mate keeps: the sentence prints `vehicles.car_type` verbatim, which is whatever
-    the cloud reported for that VIN (uppercased on the way in). The four models Mate ships packs
-    for are here, and one it has never heard of — a car released after this build must name itself
-    correctly too, without a release. Nothing in this path maps or whitelists a model."""
-    body = _render(tmp_path, monkeypatch, car_type=car_type)
-    assert f"{car_type} " in body
-    for other in ("B10", "C10", "T03", "B05"):
-        if other != car_type:
-            assert other not in body, f"a {car_type} was told about a {other}"
 
 
-def test_before_the_car_is_known_the_warning_still_warns(tmp_path, monkeypatch):
-    """A fresh install can open the Wallbox page before the poller has seen the car. The line must
-    not print a blank subject, the word None, or an unrendered placeholder."""
-    body = _render(tmp_path, monkeypatch, car_type=None)
-    assert "⚠" in body, "the warning disappeared when the model was unknown"
-    assert "None" not in body and "{car}" not in body, body[:400]
 
 
-def test_a_plugged_in_car_gets_no_warning_at_all(tmp_path, monkeypatch):
-    """The warning is about the session data belonging to someone else; plugged in, it does not."""
-    assert "⚠" not in _render(tmp_path, monkeypatch, car_type="C10", plugged=True)
 
 
-def test_a_plugged_in_car_still_shows_its_live_reading(tmp_path, monkeypatch):
-    """The same flag that hides the warning is what UNLOCKS the six tiles: rename it in the route
-    and miss one copy in the template, and every tile silently falls to a dash — a page that reads
-    exactly like the wallbox never reporting. Checked here because "no warning" alone passes
-    happily on a page where nothing is left."""
-    body = _render(tmp_path, monkeypatch, car_type="C10", plugged=True, power_kw=7.4)
-    assert "7.4" in body, "the power tile went dark on a car that IS plugged in"

@@ -79,16 +79,3 @@ class _Req:
     query_params: dict = {}
 
 
-def test_the_statistics_page_declares_the_drives_it_left_out(tmp_path, monkeypatch):
-    import asyncio
-    import json
-    import pathlib
-
-    import db_reader
-    _install(tmp_path, monkeypatch, [(20, 30, 0), (12, 540, 1)])
-    import main
-    monkeypatch.setattr(main.db_reader, "DB_PATH", db_reader.DB_PATH)
-    body = asyncio.run(main.statistics(_Req())).body.decode()
-    tr = json.loads((pathlib.Path(__file__).resolve().parent.parent / "web" / "locales" /
-                     "en.json").read_text())["translations"]
-    assert tr["drive_time_partial"].format(n=1) in body

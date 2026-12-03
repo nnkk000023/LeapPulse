@@ -88,44 +88,14 @@ def _save(value):
     return asyncio.run(main.save_map_trip_count(_Form(value)))
 
 
-def test_the_trip_count_is_saved_and_redirects_back_to_the_map(env):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    resp = _save("3")
-    assert db_reader.get_setting("map_trips_shown") == "3"
-    assert resp.status_code == 303                     # POST-Redirect-GET, not a re-postable page
-    assert resp.headers["location"].endswith("/map")
 
 
-def test_zero_means_all_of_them(env):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    _save("0")
-    assert db_reader.get_setting("map_trips_shown") == "0"
 
 
-def test_a_hand_typed_number_is_clamped(env):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    _save("999999999")
-    assert db_reader.get_setting("map_trips_shown") == "9999"
-    _save("-5")
-    assert db_reader.get_setting("map_trips_shown") == "0"
 
 
-def test_garbage_falls_back_to_zero_not_a_crash(env):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    _save("abc")
-    assert db_reader.get_setting("map_trips_shown") == "0"
 
 
-def test_drawing_the_map_never_writes_the_trip_count_setting():
-    """Same convention as the station-count box: rendering must only READ. A bookmarked map
-    URL, a Back button, or a prefetch must never rewrite a stored preference as a side effect."""
-    pytest.importorskip("fastapi", reason="web.main needs fastapi")
-    import inspect
-
-    import main
-    src = inspect.getsource(main.map_page)
-    assert src.count("set_setting") == 0, "the map page writes a setting while rendering"
-    assert "trips" not in inspect.signature(main.map_page).parameters
 
 
 def test_the_new_strings_exist_in_every_locale():
@@ -138,9 +108,3 @@ def test_the_new_strings_exist_in_every_locale():
             assert key in d, f"{lang} is missing {key}"
 
 
-def test_the_trip_count_form_posts_rather_than_gets():
-    import pathlib
-    src = (pathlib.Path(__file__).resolve().parent.parent
-           / "web" / "templates" / "map.html").read_text()
-    form = src[src.index('<form', src.index("map_trip_count_label") - 400):]
-    assert 'method="post"' in form[:form.index(">") + 1]

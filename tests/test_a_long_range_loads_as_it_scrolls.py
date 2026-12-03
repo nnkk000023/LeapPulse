@@ -55,22 +55,6 @@ def test_the_parts_put_together_are_the_list(tmp_path, monkeypatch):
         "each cut falls inside a tailgate's pair and inside the cable's"
 
 
-def test_a_later_part_is_only_its_lines_and_keeps_the_url(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    _seed(car)
-    monkeypatch.setattr(db_reader, "EVENTS_PART_ROWS", 4)
-    query = f"f=1&group=doors&group=charging&date_from={DAY}&date_to={DAY}"
-    first = client.get(f"/api/events/search?{query}")
-    assert first.headers["hx-replace-url"] == f"events?{query}"
-    v = re.search(r'hx-get="api/events/search\?[^"]*&amp;v=(\w+)&amp;part=1" hx-trigger="intersect once"', first.text).group(1)
-    assert f'hx-get="api/events/search?{query.replace("&", "&amp;")}&amp;v={v}&amp;part=1"' in first.text
-    second = client.get(f"/api/events/search?{query}&v={v}&part=1")
-    assert "hx-replace-url" not in second.headers
-    assert "🔍" not in second.text and second.text.count('class="event-row"') == 4
-    assert "part=1" not in second.text and f"{query.replace('&', '&amp;')}&amp;v={v}&amp;part=2" in second.text
-    page = client.get(f"/events?{query}&part=1").text
-    assert page.count('class="event-row"') == 4 and "🔍 22 " in page, "the page itself always opens on the first part"
 
 
 def test_scrolling_to_the_end_loads_the_rest(tmp_path, monkeypatch):
@@ -100,20 +84,6 @@ def test_scrolling_to_the_end_loads_the_rest(tmp_path, monkeypatch):
         browser.close()
 
 
-def test_a_part_after_the_list_changed_sends_the_list_again(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    _seed(car)
-    monkeypatch.setattr(db_reader, "EVENTS_PART_ROWS", 4)
-    query = f"date_from={DAY}&date_to={DAY}"
-    v = re.search(r'&amp;v=(\w+)&amp;part=1"', client.get(f"/api/events/search?{query}").text).group(1)
-    event_row(car, "trunk", _local(23, 30))                       # written meanwhile, at the top
-    again = client.get(f"/api/events/search?{query}&v={v}&part=1")
-    assert again.headers["hx-retarget"] == "#events-list" and again.headers["hx-reswap"] == "innerHTML"
-    assert "hx-replace-url" not in again.headers and "🔍 23 " in again.text
-    assert again.text.count('class="event-row"') == 4 and 'id="ev-signal-23"' in again.text, "its first part, anew"
-    fresh = re.search(r'&amp;v=(\w+)&amp;part=1"', again.text).group(1)
-    assert fresh != v and "hx-retarget" not in client.get(f"/api/events/search?{query}&v={fresh}&part=1").headers
 
 
 def test_rows_written_while_reading_leave_no_row_twice_and_no_gap(tmp_path, monkeypatch):

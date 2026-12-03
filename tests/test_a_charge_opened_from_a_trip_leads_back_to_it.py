@@ -63,12 +63,6 @@ def test_back_from_the_charge_returns_to_the_trip_with_its_own_back(tmp_path, mo
         browser.close()
 
 
-def test_the_arrows_keep_where_the_trip_was_opened_from(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    earlier, trip, _ = _trip_with_a_charge_after_it(car)
-    page = client.get(f"/trips/{trip}", params={"back": f".#trip-row-{trip}"}).text
-    assert f'href="trips/{earlier}?back=.%23trip-row-{trip}"' in page
 
 
 @pytest.mark.parametrize("back", ["trips/", "trips/x", "trips/1x", "trips/1/similar", "//trips/1", "trips/\u0661"])

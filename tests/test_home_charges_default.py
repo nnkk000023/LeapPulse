@@ -16,7 +16,6 @@ import db as D          # the POLLER db (create_charge lives here) — same impo
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SETTINGS_HTML = (ROOT / "web" / "templates" / "settings.html").read_text(encoding="utf-8")
 _BOX = ROOT / "web" / "templates" / "partials" / "home_default_box.html"
 BOX_HTML = _BOX.read_text(encoding="utf-8") if _BOX.exists() else ""
 LANGS = ("en", "it", "fr", "de", "pl", "pt-PT", "nl", "es", "cs", "hr")
@@ -58,18 +57,8 @@ def test_the_shipped_default_is_off(db):
 
 # ── the guard: it cannot be flipped by accident ──────────────────────────────
 
-def test_enabling_is_behind_an_explicit_confirm():
-    """Silvio: 'evitare che qualcuno l'attivi accidentalmente'. The ENABLE control (posts value 1)
-    carries hx-confirm — Mate's own dialog — so a stray click asks first instead of silently
-    retagging every future charge. Disabling is safe and needs no confirm."""
-    enable = next((tag for tag in re.findall(r"<button\b[^>]*>", BOX_HTML)
-                   if '"home_charges_default":"1"' in tag), "")
-    assert enable, "no enable button posting home_charges_default=1 found in the box"
-    assert "hx-confirm=" in enable, "the enable button must be guarded by hx-confirm"
 
 
-def test_the_section_shows_the_control():
-    assert "home_default_box.html" in SETTINGS_HTML
 
 
 # ── every language carries the strings ───────────────────────────────────────

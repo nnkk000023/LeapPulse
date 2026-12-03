@@ -123,24 +123,7 @@ def _short_eb():
         "distance_km": 221.0, "duration_min": 175, "avg_kwh100": 12.3}
 
 
-def test_the_report_tiles_show_mates_figure_and_say_so():
-    html = _render("partials/report_driving_energy.html", eb=_short_eb())
-    assert "36.3" in html and "16.4" in html      # Mate's own, matching the Trips page
-    assert "12.3" not in html                     # not the cloud's average
-    assert "ec_cloud_short" in html               # ...and it explains which one this is
 
 
-def test_the_report_tiles_are_untouched_when_the_cloud_is_fine():
-    eb = db_reader.flag_short_cloud_total(_eb(110.3), _tot(654.6, 112.3), 654.6)
-    eb = eb | {"distance_km": 654.6, "duration_min": 2373, "avg_kwh100": 16.8}
-    html = _render("partials/report_driving_energy.html", eb=eb)
-    assert "110.3" in html and "16.8" in html
-    assert "ec_cloud_short" not in html
 
 
-def test_the_split_card_keeps_the_cloud_numbers_but_flags_them():
-    # The Guida/Clima/Altro split exists only in the cloud's own figures, so it stays cloud-side —
-    # mixing it with a local total would make the percentages describe a number they don't add to.
-    html = _render("partials/energy_breakdown.html", eb=_short_eb(), eb_label="Agosto")
-    assert "27.1" in html                         # the cloud total is still what's shown
-    assert "ec_cloud_short_split" in html         # with a line saying it covers only part

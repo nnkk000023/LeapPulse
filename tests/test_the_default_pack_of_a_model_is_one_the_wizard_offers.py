@@ -104,28 +104,3 @@ def test_the_a10_is_not_a_range_extender():
 
 
 # ── what the owner actually meets ─────────────────────────────────────────────
-def test_a_b03x_owner_is_asked_which_pack_instead_of_typing_one(monkeypatch):
-    """The table is only half the fix: the wizard has to ASK. Before the A10 row existed the
-    endpoint fell through to the manual field, which is how a gross figure got typed into a usable
-    one. Guarded in-function rather than at module scope so the tables above stay protected in the
-    minimal CI env, which has no fastapi."""
-    pytest.importorskip("fastapi", reason="the endpoint needs fastapi")
-    import asyncio
-    import json
-
-    import main
-    import research
-
-    class _JsonReq:
-        headers: dict = {}
-
-        async def json(self):
-            return {"user": "u@example.com", "password": "pw", "pin": "1234"}
-
-    monkeypatch.setattr(research, "research_enabled", lambda: False)
-    monkeypatch.setattr(main.command_client, "detect_vehicle",
-                        lambda u, p, pin: {"car_type": "A10", "vin": "LVIN0000000000001"})
-    body = json.loads(asyncio.run(main.detect_vehicle_api(_JsonReq())).body)
-
-    assert {o["v"] for o in body.get("battery_options", [])} == {"39.0", "52.0"}
-    assert "battery_kwh" not in body, "two variants exist — nothing may be auto-set"

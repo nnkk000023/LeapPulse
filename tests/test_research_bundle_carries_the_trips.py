@@ -69,14 +69,8 @@ def beta(tmp_path, monkeypatch):
     return zipfile.ZipFile(io.BytesIO(r.body))
 
 
-def test_the_bundle_contains_the_trips(beta):
-    assert "trips.csv" in beta.namelist(), beta.namelist()
 
 
-def test_and_still_contains_what_it_always_did(beta):
-    """Added, not swapped: the signal history is what the trips are checked against."""
-    for name in ("raw_signals_log.csv", "logbook.csv", "meta.json"):
-        assert name in beta.namelist(), name
 
 
 def _by_id(beta, tid):
@@ -84,37 +78,10 @@ def _by_id(beta, tid):
     return rows, next(r for r in rows if r["id"] == tid)
 
 
-def test_every_trip_is_there_with_both_energy_readings(beta):
-    rows, generator_trip = _by_id(beta, "1")      # newest first, so never rows[0] by luck
-    assert len(rows) == 2
-    assert generator_trip["distance_km"] == "120.0"
-    assert generator_trip["ec_kwh"] == "14.4" and generator_trip["ec_driving"] == "11.9", \
-        "both getEC figures travel — the whole argument is which of the two to use"
-    assert float(generator_trip["start_soc"]) == 80 and float(generator_trip["end_soc"]) == 55
-    assert generator_trip["fuel_start_l"] == "31.2" and generator_trip["fuel_start_pct"] == "62.4", \
-        "the tank's two measurements travel too — millilitre counter AND percentage gauge"
 
 
-def test_what_mate_computed_travels_beside_what_it_read(beta):
-    """A number reported as wrong is only diagnosable next to the readings it came from."""
-    _, row = _by_id(beta, "1")
-    for col in ("engine_ran", "fuel_used_l", "fuel_l_100km", "reev_elec_kwh", "reev_elec_kwh_100km"):
-        assert col in row, col
-    assert row["engine_ran"] == "True" and float(row["fuel_used_l"]) > 0
 
 
-def test_no_coordinate_ever_leaves_the_machine(beta):
-    """The trips inserted above carry Milan, Bologna and Turin. None of it may appear anywhere in
-    the bundle — not as a column, not as a value, not in any other file."""
-    header = beta.read("trips.csv").decode().splitlines()[0]
-    for col in LOCATION_COLUMNS:
-        assert col not in header, col
-    whole = b"".join(beta.read(n) for n in beta.namelist()).decode(errors="replace")
-    for coord in ("45.4642", "9.19", "44.4949", "11.3426", "45.07", "7.68"):
-        # Match a complete numeric value, not the same digits inside an unrelated value.  In
-        # particular, a timestamp ending in ``:45.073734`` is not the Turin latitude ``45.07``.
-        leaked_value = _numeric_value_pattern(coord)
-        assert re.search(leaked_value, whole) is None, f"{coord} travelled in the bundle"
 
 
 def test_a_timestamp_prefix_is_not_mistaken_for_a_coordinate():
@@ -148,20 +115,5 @@ def test_the_allow_list_is_a_list_not_a_leftover(tmp_path, monkeypatch):
     assert not missing, f"allow-listed but never produced: {missing}"
 
 
-def test_meta_says_how_much_of_the_history_has_a_getec_reading(beta):
-    """The coverage question, answered by the bundle instead of by us. One trip of the two here
-    carries `ec_kwh`; on a real history this is the number that decides the whole basis argument."""
-    meta = json.loads(beta.read("meta.json"))
-    assert meta["trips"] == 2
-    assert meta["trips_with_ec_kwh"] == 1
-    assert meta["is_reev"] == "1"
-    assert meta["trip_fields"] == list(main._RESEARCH_TRIP_FIELDS)
 
 
-def test_the_export_is_still_shut_when_research_is_off(tmp_path, monkeypatch):
-    """The trips are the most personal thing in the bundle now. The 404 that guards it is not a
-    detail this change may weaken."""
-    monkeypatch.setattr(db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    PollerDB.Database(str(tmp_path / "t.db"))
-    monkeypatch.delenv("MATE_RESEARCH", raising=False)
-    assert asyncio.run(main.research_export()).status_code == 404

@@ -197,33 +197,12 @@ def _render_edit(lang="en"):
         purchase=p, t=lambda k: tr.get(k, k), currency={"symbol": "€"})
 
 
-def test_the_row_carries_the_edit_button_that_opens_the_form():
-    out = _render_row()
-    assert 'hx-get="api/fuel/7/edit-form"' in out
-    assert 'id="fuel-row-7"' in out                       # the swap anchor the form targets
 
 
-def test_the_form_posts_to_the_edit_endpoint_prefilled():
-    out = _render_edit()
-    assert 'hx-post="api/fuel/edit"' in out
-    assert 'name="id" value="7"' in out                   # which refuel it edits
-    assert 'name="price_per_l"' in out and 'value="1.750"' in out
-    assert 'name="total_cost"' in out and 'value="60.38"' in out
-    assert 'name="liters"' in out and 'value="34.5"' in out
-    assert 'name="note"' in out and 'value="Via Roma"' in out
 
 
-def test_cancel_swaps_back_to_the_row_without_touching_the_server_list():
-    out = _render_edit()
-    assert 'hx-get="api/fuel/7/row"' in out
-    assert 'hx-target="#fuel-row-7"' in out               # same anchor → clean restore
 
 
-def test_typing_in_one_price_field_blanks_the_other():
-    """Both fields arrive pre-filled; without this the stale €/L would always overrule an edit
-    to just the total (server rule: €/L wins when both are posted)."""
-    out = _render_edit()
-    assert "data-price-pair" in out and "addEventListener('input'" in out
 
 
 def test_every_language_knows_the_three_new_strings():

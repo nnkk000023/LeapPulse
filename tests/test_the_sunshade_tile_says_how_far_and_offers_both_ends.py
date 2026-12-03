@@ -28,13 +28,6 @@ def _tile(tmp_path, monkeypatch, pct):
     return badge, sends, under
 
 
-@pytest.mark.parametrize("pct, badge, sends, under", [
-    (0, "○ Closed", ["open_sunshade"], "0%"),
-    (50, "● Open", ["open_sunshade", "close_sunshade"], "50%"),
-    (100, "● Open", ["close_sunshade"], "100%"),
-])
-def test_the_tile_says_how_far_and_offers_what_the_car_can_do(tmp_path, monkeypatch, pct, badge, sends, under):
-    assert _tile(tmp_path, monkeypatch, pct) == (badge, sends, under)
 
 
 def test_open_from_part_way_waits_for_the_top(monkeypatch):

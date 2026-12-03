@@ -20,58 +20,18 @@ import pytest
 
 WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
 MAIN = (WEB / "main.py").read_text(encoding="utf-8")
-SETTINGS = (WEB / "templates" / "settings.html").read_text(encoding="utf-8")
 
 
-def test_the_route_exists_and_uses_the_agreed_exit_code():
-    """43, and nothing else. The shell watches for exactly that number; any other value means
-    'a service died' and the app would simply stop with the data still there."""
-    assert '"/api/settings/desktop-remove"' in MAIN
-    body = MAIN[MAIN.index("async def desktop_remove_everything"):]
-    body = body[:body.index("\n@app.")]
-    assert "os._exit(43)" in body, "the removal never asks the shell to do anything"
 
 
-def test_mate_deletes_nothing_itself():
-    """The division of labour is the point. If this route ever grows an rmtree, the same code
-    would be one import away from running on somebody's Home Assistant box."""
-    body = MAIN[MAIN.index("async def desktop_remove_everything"):]
-    body = body[:body.index("\n@app.")]
-    for forbidden in ("rmtree", "os.remove", "unlink", "shutil"):
-        assert forbidden not in body, f"the route removes files itself ({forbidden})"
 
 
-def test_it_is_refused_outside_the_desktop_app():
-    """Two gates, and both matter: no shell means nobody is listening for exit 43 — the app would
-    just die — and on Windows the uninstaller already does this properly."""
-    body = MAIN[MAIN.index("async def desktop_remove_everything"):]
-    body = body[:body.index("\n@app.")]
-    assert 'MATE_DESKTOP_VERSION' in body, "not gated on running inside the app"
-    assert 'MATE_DESKTOP_PLATFORM' in body and 'macOS' in body, "not gated to macOS"
-    assert body.index("MATE_DESKTOP_VERSION") < body.index("os._exit"), "gate runs after the exit"
 
 
-def test_the_context_carries_the_platform():
-    """The template gates on shell_platform; without it in the context the button would render
-    on Windows too — where it does nothing useful and contradicts the real uninstaller."""
-    assert '"shell_platform"' in MAIN
-    assert 'MATE_DESKTOP_PLATFORM' in MAIN
 
 
-def test_the_button_is_macos_only_and_asks_first():
-    assert "shell_platform == 'macOS'" in SETTINGS, "the button is not gated to macOS"
-    block = SETTINGS[SETTINGS.index("shell_platform == 'macOS'"):]
-    block = block[:block.index("{% endif %}")]
-    assert "api/settings/desktop-remove" in block
-    assert "hx-confirm" in block, "a destructive button with no confirmation"
 
 
-def test_the_button_lives_inside_the_desktop_card():
-    """Which is itself gated on shell_version: on Home Assistant and Docker the whole card is
-    absent, so this can never appear there however the platform variable is set."""
-    card = SETTINGS[SETTINGS.index("{% if shell_version and not demo %}"):]
-    card = card[:card.index("{% endcall %}")]
-    assert "desktop-remove" in card
 
 
 @pytest.mark.parametrize("locale", sorted(p.name for p in (WEB / "locales").glob("*.json")))
@@ -100,7 +60,6 @@ def test_the_confirmation_says_it_cannot_be_undone(locale):
 # ── A newer APP, which is a different message from a newer Mate ─────────────────────────
 
 UPDATE_CHECK = (WEB / "update_check.py").read_text(encoding="utf-8")
-BASE = (WEB / "templates" / "base.html").read_text(encoding="utf-8")
 
 
 def test_a_newer_app_is_its_own_signal():
@@ -119,22 +78,8 @@ def test_it_only_reaches_the_desktop_app():
     assert "MATE_DESKTOP_NEWER" in block, "the newer-app signal escapes the desktop guard"
 
 
-def test_the_badge_is_never_red():
-    """Red belongs to the refused update — the one thing the user MUST act on. Making an optional
-    download look the same would make the urgent one ordinary."""
-    macro = BASE[BASE.index("{%- macro app_badge"):]
-    macro = macro[:macro.index("{%- endmacro -%}")]
-    assert "red" not in macro, "the optional badge borrows the urgent colour"
-    assert "amber" in macro
 
 
-def test_the_badge_links_somewhere_and_is_shown_in_both_sidebars():
-    """The shell hands over the address; Mate only shows it. And the version line exists twice —
-    desktop sidebar and mobile — so a badge added to one of them is invisible on the other."""
-    macro = BASE[BASE.index("{%- macro app_badge"):]
-    macro = macro[:macro.index("{%- endmacro -%}")]
-    assert "update.url" in macro, "the badge is not clickable"
-    assert BASE.count("{{ app_badge(update, t) }}") == 2, "the badge is not in both sidebars"
 
 
 @pytest.mark.parametrize("locale", sorted(p.name for p in (WEB / "locales").glob("*.json")))

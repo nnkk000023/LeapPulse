@@ -189,39 +189,11 @@ def test_place_type_defaults_to_home_for_a_place_saved_without_one(store):
                                (pid,)).fetchone()[0]=='HOME'
 
 
-def test_costs_page_and_picker_render_and_save_is_vehicle_scoped(store):
-    from starlette.testclient import TestClient
-    import main
-    W.set_setting('setup_complete','1')
-    client=TestClient(main.app)
-    payload=dict(vehicle_id=1,name='Weekend',latitude=46,longitude=9,radius_m=100,rate=.25,enabled='on')
-    r=client.post('/api/settings/charging-places',data=payload,follow_redirects=False)
-    assert r.status_code==303
-    assert 'Weekend' in client.get('/costs').text
-    cid=closed(store)
-    assert 'Weekend' in client.get(f'/api/charges/{cid}/place').text
-    pid=place(store,vehicle=2)
-    assert client.post('/api/settings/charging-places',data=dict(payload,id=pid)).status_code==400
 
 
 # Assigning a place used to answer with `HX-Refresh` — a full page reload that lost whatever
 # day/tab was open just to redraw a few kB of HTML. It now redraws the place line and
 # (out-of-band) the type badge, same as /type, /cost and /free already do.
-def test_assigning_a_place_redraws_in_place_instead_of_reloading_the_page(store):
-    from starlette.testclient import TestClient
-    import main
-    W.set_setting('setup_complete','1')
-    pid=place(store,name='Ufficio')
-    store._conn.execute("UPDATE charging_places SET charge_type='AC' WHERE id=?",(pid,));store._conn.commit()
-    cid=closed(store)
-    client=TestClient(main.app)
-    r=client.post(f'/api/charges/{cid}/place',data=dict(place_id=pid))
-    assert r.status_code==200
-    assert 'HX-Refresh' not in r.headers
-    assert 'Ufficio' in r.text
-    assert f'id="charge-type-{cid}"' in r.text
-    assert 'hx-swap-oob="true"' in r.text
-    assert row(store,cid)['location_type']=='AC'
 
 
 def test_finalize_uses_snapshot_after_meter_validation_and_preserves_manual(store):

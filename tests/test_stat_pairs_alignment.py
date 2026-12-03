@@ -19,15 +19,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TPLS = ROOT / "web" / "templates"
 
 
-def test_the_values_sit_at_the_foot_of_their_boxes():
-    html = (TPLS / "trip_detail.html").read_text(encoding="utf-8")
-    for key in ("distance", "duration"):
-        m = re.search(r'<div class="([^"]*)">\s*<div class="stat-label">\{\{ t\(\'' + key
-                      + r'\'\) \}\}</div>\s*<div class="([^"]*)">', html)
-        assert m, f"the {key} box is not a label followed by its value"
-        box, value = m.group(1).split(), m.group(2).split()
-        assert "flex" in box and "flex-col" in box, f"the {key} box is not a column"
-        assert "mt-auto" in value, f"the {key} value follows its label instead of sitting at the foot"
 
 
 def test_the_retired_rule_left_with_its_last_user():

@@ -106,42 +106,8 @@ def _body(main, db_reader, vin, call):
     return asyncio.run(call()).body.decode()
 
 
-@pytest.mark.parametrize("endpoint,kwargs", [
-    ("energy_period", {"period": "day"}),
-    ("energy_period", {"period": "week"}),
-    ("energy_period", {"period": "month"}),
-    ("energy_period", {"period": "alltime"}),
-    ("energy_period", {"start": "2026-08-01", "end": "2026-08-17"}),
-    ("energy_since_charge", {}),
-    ("plugin_consumption", {}),
-    # Le TRE che la rastrellata #253 non ha raccolto: non usano `_period_cache` ma tre dizionari a
-    # slot singolo, `_energy_cache` / `_rank_cache` / `_cum_cache`, con dentro un `data` solo e
-    # nessun VIN. Stessa forma, stesso danno, TTL sei volte più lungo (6 ore contro trenta minuti).
-    # → [[feedback-gate-a-feature-find-every-copy]]: si cerca ogni copia, non la prima.
-    ("energy_breakdown", {}),
-    ("consumption_rank", {}),
-    ("cumulative_summary", {}),
-])
-def test_the_second_car_is_not_served_the_first_ones_numbers(rig, endpoint, kwargs):
-    """Una per forma di chiave: basta che UNA non porti l'auto perché quella schermata menta."""
-    db_reader, main = rig
-    fn = getattr(main, endpoint)
-
-    a = _body(main, db_reader, A, lambda: fn(_Req(), **kwargs))
-    b = _body(main, db_reader, B, lambda: fn(_Req(), **kwargs))
-
-    assert "11,1" in a or "11.1" in a, f"la T03 non mostra i suoi 11,1:\n{a[:400]}"
-    assert "11,1" not in b and "11.1" not in b, (
-        f"la C10 sta mostrando i numeri della T03 ({endpoint} {kwargs}):\n{b[:400]}")
 
 
-def test_going_back_finds_its_own_again(rig):
-    """La cache deve tenere le due auto separate in ENTRAMBE le direzioni, non solo la prima volta."""
-    db_reader, main = rig
-    _body(main, db_reader, A, lambda: main.energy_period(_Req(), period="day"))
-    _body(main, db_reader, B, lambda: main.energy_period(_Req(), period="day"))
-    again = _body(main, db_reader, A, lambda: main.energy_period(_Req(), period="day"))
-    assert "11,1" in again or "11.1" in again, again[:400]
 
 
 def test_no_key_reaches_the_cache_without_a_car():

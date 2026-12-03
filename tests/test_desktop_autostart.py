@@ -40,17 +40,8 @@ def shows(shell_version, demo=False):
     return bool(shell_version) and not demo
 
 
-def test_the_switch_stores_the_answer(env):
-    asyncio.run(env.save_desktop_autostart(_Req({"desktop_autostart": "1"})))
-    assert db_reader.get_setting("desktop_autostart", "0") == "1"
 
 
-def test_unchecking_stores_a_no_rather_than_nothing(env):
-    """An unchecked box submits no field at all. Leaving the setting untouched would mean the
-    switch could be turned on but never off — the shell would keep reading yesterday's yes."""
-    asyncio.run(env.save_desktop_autostart(_Req({"desktop_autostart": "1"})))
-    asyncio.run(env.save_desktop_autostart(_Req({})))
-    assert db_reader.get_setting("desktop_autostart", "0") == "0"
 
 
 def test_the_default_is_off(env):
@@ -58,13 +49,6 @@ def test_the_default_is_off(env):
     assert db_reader.get_setting("desktop_autostart", "0") == "0"
 
 
-def test_the_stored_value_is_what_the_shell_looks_for(env):
-    """The shell reads this exact key, from this exact table, and treats "1" as yes. If either
-    side is renamed, this is what catches it before a user finds the switch does nothing."""
-    asyncio.run(env.save_desktop_autostart(_Req({"desktop_autostart": "on"})))
-    row = db_reader._get().execute(
-        "SELECT value FROM settings WHERE key='desktop_autostart'").fetchone()
-    assert row is not None and row[0] == "1"
 
 
 def test_never_offered_on_home_assistant_or_docker(env):

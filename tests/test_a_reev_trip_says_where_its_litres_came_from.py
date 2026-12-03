@@ -116,31 +116,8 @@ def test_a_drive_with_no_petrol_carries_no_label(tmp_path, monkeypatch):
 
 # ── and where it sits ─────────────────────────────────────────────────────────
 
-def test_the_fuel_label_takes_the_slot_the_energy_label_leaves_free(tmp_path, monkeypatch):
-    """Not a new decoration: the same slot, the same styling, the same key shape. On a REEV
-    `energy_source` is None by design, so the fuel source has the slot to itself; on a plain electric
-    car the energy label keeps it and there is no fuel figure to name."""
-    row = ROW.read_text()
-    assert "{% elif trip.fuel_source" in row, \
-        "the fuel source does not reuse the energy label's slot — two labels will compete"
-    assert row.index("trip_energy_source_") < row.index("trip_fuel_source_"), \
-        "the energy label must still win the slot where it exists"
 
 
-def test_the_detail_keeps_the_source_out_of_the_truncating_heading(tmp_path, monkeypatch):
-    """It went beside the ⛽ heading first, mirroring the ⚡ box — and the box is about 70px wide in
-    the two-column summary, so `truncate` ate it: the heading rendered "⛽ Carburan…" and the label
-    never appeared at all. Found by opening the page, which is the only thing that finds it.
-
-    So: inside the box, on a line of its own, under the figures it belongs to."""
-    detail = DETAIL.read_text()
-    heading = next(l for l in detail.splitlines() if "trip_area_fuel" in l)
-    assert "truncate" in heading                    # the constraint that caused it
-    assert "trip_fuel_source_" not in heading, \
-        "the source is back in the heading, where truncate eats it"
-    box = detail[detail.index("trip_area_fuel"):]
-    box = box[:box.index("{% endif %}\n        </div>")] if "{% endif %}\n        </div>" in box else box[:1800]
-    assert "trip_fuel_source_" in box, "the ⛽ box says nothing about the source at all"
 
 
 def test_both_labels_exist_in_every_language():

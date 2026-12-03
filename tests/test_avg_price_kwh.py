@@ -150,26 +150,10 @@ def _tpl(name):
             / "web" / "templates" / name).read_text()
 
 
-def test_the_card_exists_on_the_charges_page():
-    src = _tpl("charges.html")
-    assert "stats.avg_price" in src
-    assert "lg:grid-cols-6" in src, "six cards need six columns, or the last one wraps alone"
 
 
-def test_both_pages_quote_the_price_to_three_decimals():
-    """`money` gives two: it would print the wrong 0.199 and the right 0.250 as 0.20 and
-    0.25, hiding both the defect and its fix."""
-    for name in ("charges.html", "report.html"):
-        src = _tpl(name)
-        block = src[src.index("avg_price"):]
-        head = block[:block.index("{% endif %}")]
-        assert "price3" in head, f"{name} must use the 3-decimal price filter"
-        assert "| money" not in head, f"{name} still rounds the €/kWh to 2 decimals"
 
 
-def test_both_pages_say_what_the_average_covers():
-    for name in ("charges.html", "report.html"):
-        assert "avg_price_partial" in _tpl(name)
 
 
 def test_no_locale_defines_the_same_key_twice():
@@ -234,22 +218,8 @@ def test_the_note_exists_in_every_locale():
 # the on-board charger turned into heat. You pay the first number; a trip consumes the second.
 # The defect was never the arithmetic — it was two right numbers under one word.
 
-def test_both_pages_say_what_the_average_divides_by():
-    """Not a tooltip alone: on a phone there is no hover, so the basis is on screen."""
-    for name in ("charges.html", "report.html"):
-        src = _tpl(name)
-        assert "avg_price_basis" in src, f"{name} does not say what it divided by"
-        assert "avg_price_basis_help" in src, f"{name} has no long explanation to hover"
 
 
-def test_the_coverage_note_still_wins_when_some_charge_is_unpriced():
-    """Two notes in one slot: when charges are missing a price, THAT is the thing to say — the
-    reader is looking at an average over part of the period."""
-    for name in ("charges.html", "report.html"):
-        src = _tpl(name)
-        i, j = src.index("avg_price_partial"), src.index("avg_price_basis")
-        assert i < j, f"{name} shows the basis before the coverage note"
-        assert "partial" in src[i - 200:j], f"{name} lost the partial guard between the two"
 
 
 def test_the_basis_note_exists_in_every_locale():

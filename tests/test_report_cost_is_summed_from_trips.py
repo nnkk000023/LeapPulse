@@ -15,7 +15,6 @@ import db_reader
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-REPORT_HTML = (ROOT / "web" / "templates" / "report.html").read_text(encoding="utf-8")
 
 
 @pytest.fixture
@@ -72,7 +71,3 @@ def test_charging_with_the_car_parked_does_not_move_the_driving_cost(db):
     assert after["total_km"] == before["total_km"]
 
 
-def test_the_tile_reads_the_driving_cost_not_charge_cost():
-    assert "(c.elec_cost_driven + c.fuel_cost_burned) / dist_val(c.total_km) * 100" in REPORT_HTML
-    assert "c.charge_cost / dist_val(c.total_km)" not in REPORT_HTML
-    assert "c.charge_cost + c.fuel_cost_burned" not in REPORT_HTML

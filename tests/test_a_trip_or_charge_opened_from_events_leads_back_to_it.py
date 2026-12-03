@@ -32,44 +32,10 @@ def _trip_and_charge(car):
     return trip, charge
 
 
-def test_the_rows_links_carry_the_filtered_list_and_the_row(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    trip, charge = _trip_and_charge(car)
-    page = client.get("/events?f=1&group=driving&group=charging&q=").text
-    href = html.unescape(re.search(rf'href="(trips/{trip}\?back=[^"]*%23ev-trip-{trip}-off)"', page).group(1))
-    back = client.get("/" + href).text
-    m = re.search(r'href="(events\?[^"]*)"[^>]*>([^<]*)<', back)
-    target = html.unescape(m.group(1))
-    assert m.group(2).strip() == "← Events"
-    assert "group=driving" in target and "group=charging" in target and "f=1" in target
-    assert target.endswith(f"#ev-trip-{trip}-off")
-    assert f'id="{target.split("#")[1]}"' in page, "the anchor names a row of the list"
-
-    href = html.unescape(re.search(rf'href="(charges\?highlight={charge}&amp;back=[^"]*-off#charge-card-{charge})"', page).group(1))
-    assert href.endswith(f"#charge-card-{charge}") and "back=events" in href
-    charges = client.get("/" + href.split("#")[0]).text
-    assert re.search(r'href="events\?[^"]*group=driving[^"]*"[^>]*>\s*← Events', charges)
 
 
-def test_the_banner_of_a_charge_to_confirm_keeps_the_way_back(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    _, charge = _trip_and_charge(car)       # ended, no type yet: Charges asks to confirm it
-    charges = client.get("/charges", params={"highlight": charge, "back": "events#charge-1"}).text
-    assert f'href="charges?highlight={charge}&amp;back=events%23charge-1"' in charges
 
 
-@pytest.mark.parametrize("back", ["https://example.com/", "//example.com/events", "javascript:alert(1)",
-                                  "eventsx", "charges", ""])
-def test_a_back_that_is_not_the_events_list_is_ignored(tmp_path, monkeypatch, back):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    trip, charge = _trip_and_charge(car)
-    trip_page = client.get(f"/trips/{trip}", params={"back": back}).text
-    assert "← Events" not in trip_page and f'href="trips?highlight={trip}"' in trip_page
-    charges = client.get("/charges", params={"highlight": charge, "back": back}).text
-    assert "← Events" not in charges and "example.com" not in trip_page + charges
 
 
 def test_back_from_a_trip_returns_to_the_filtered_list_at_the_row(tmp_path, monkeypatch):

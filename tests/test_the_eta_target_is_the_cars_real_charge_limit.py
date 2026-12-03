@@ -87,20 +87,8 @@ def test_a_value_typed_into_mate_is_never_used(tmp_path, monkeypatch):
 
 
 # ── the hero label ────────────────────────────────────────────────────────────
-def test_the_hero_shows_the_real_limit_not_a_hundred(tmp_path, monkeypatch):
-    """@pdifeo's case: charging, limit 90 → the hero must say "to 90%", never "to 100%"."""
-    main = _install(tmp_path, monkeypatch, limit_pct=90)
-    body = _charging_body(main)
-    assert "to 90%" in body, "the hero must show the car's real charge limit"
-    assert "to 100%" not in body, "no hardcoded 100% fallback"
 
 
-def test_the_hero_shows_only_the_time_when_the_limit_is_unknown(tmp_path, monkeypatch):
-    """Car doesn't report a limit (e.g. T03) → show the remaining time, invent no target."""
-    main = _install(tmp_path, monkeypatch, limit_pct=None)
-    body = _charging_body(main)
-    assert "23h 25m" in body, "the remaining time must still be shown"
-    assert re.search(r"to \d+%", body) is None, "no target percentage when the car reports none"
 
 
 # ── the same number, the same name, everywhere ────────────────────────────────

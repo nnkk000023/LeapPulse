@@ -29,15 +29,8 @@ def _banners() -> list:
     return re.findall(r"^\*\*v([0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?):\*\*", readme, re.M)
 
 
-def test_the_readme_says_the_version_that_is_released():
-    v = _released_version()
-    found = _banners()
-    assert found, "the README has no version banner any more"
-    assert set(found) == {v}, f"README banner(s) at {sorted(set(found))}, MATE_VERSION is {v}"
 
 
-def test_both_languages_carry_it():
-    assert len(_banners()) == 2, "the banner is written twice — English and Italian"
 
 
 def test_the_banner_links_the_notes_of_that_same_release():

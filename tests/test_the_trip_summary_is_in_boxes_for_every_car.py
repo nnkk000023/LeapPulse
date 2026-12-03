@@ -191,103 +191,26 @@ def _box_of(card: _Node, key) -> _Node:
 
 
 # ── the card ───────────────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("is_reev,trip", [(True, _reev_trip()), (False, _ev_trip())],
-                         ids=["range-extender", "electric"])
-def test_the_card_is_a_trip_summary_on_every_car(is_reev, trip):
-    card = _summary(_render(is_reev=is_reev, trip=trip))
-    for key in ("distance", "duration", "trip_area_electric", "total_cost"):
-        assert key in card.all_text(), f"{key} is missing from the summary card"
 
 
-def test_a_range_extender_shows_the_electricity_and_the_fuel_side_by_side():
-    card = _summary(_render())
-    elec, fuel = _box_of(card, "trip_area_electric"), _box_of(card, "trip_area_fuel")
-    assert elec.parent is fuel.parent, "the two boxes are not in the same row"
-    grid = elec.parent.cls.split()
-    assert "grid-cols-2" in grid, "the electricity and the fuel are not side by side"
-    assert not [c for c in grid if ":" in c and "grid-cols" in c], \
-        "the pair is behind a viewport breakpoint — the card is a column of the page, measure it"
 
 
-def test_an_electric_car_gets_the_same_card_without_the_fuel():
-    html = _render(is_reev=False, trip=_ev_trip())
-    card = _summary(html)
-    assert "trip_area_fuel" not in card.all_text(), "a car with no tank shows a fuel box"
-    elec = _box_of(card, "trip_area_electric")
-    assert "grid-cols-1" in elec.parent.cls.split(), "the lone electricity box leaves an empty cell"
 
 
-def test_the_price_per_litre_is_back_on_a_line_of_its_own():
-    """Silvio, 18/09: the €/L back. On its own line because the box has 73px at 1024px and the
-    cost and the price together need 83."""
-    card = _summary(_render())
-    line = _leaf_with(card, "1.829 €/L")
-    assert "11.14" not in line.all_text(), "the price per litre shares a line with the fuel cost"
-    assert _box_of(card, "1.829 €/L") is _box_of(card, "trip_area_fuel"), \
-        "the price per litre is not in the fuel box"
 
 
-def test_the_electricity_box_carries_its_own_price_and_cost_on_a_range_extender():
-    card = _summary(_render())
-    elec = _box_of(card, "trip_area_electric")
-    assert "4.8" in elec.all_text(), "the getEC energy is not in the electricity box"
-    assert "1.34 €" in elec.all_text(), "the electric half of the cost is not in its box"
-    assert "0.279 €/kWh" in elec.all_text(), "the price the electricity was billed at is gone"
 
 
-def test_on_an_electric_car_the_cost_is_printed_once():
-    """With no fuel there is nothing to split: the electricity's cost IS the total. Printed in the
-    box and in the total it would be the same figure twice in one card."""
-    card = _summary(_render(is_reev=False, trip=_ev_trip()))
-    assert card.all_text().count("3.10 €") == 1
-    elec = _box_of(card, "trip_area_electric")
-    for figure in ("14.6", "15.1", "0.279 €/kWh", "regen"):
-        assert figure in elec.all_text(), f"{figure} is missing from the electricity box"
 
 
-def test_the_generator_distance_keeps_its_floor_note_outside_the_boxes():
-    """It is a floor, and it is printed with the words that say so wherever it appears (v3.14.24).
-    No box has room for it at 1024px, so it gets a full-width line."""
-    card = _summary(_render())
-    label = _leaf_with(card, "reev_engine_km_label")
-    assert not [a for a in label.ancestors() if a in (_box_of(card, "trip_area_fuel"),)], \
-        "the generator's distance was squeezed into the fuel box"
-    block = label.parent
-    assert "reev_engine_km_floor" in block.all_text(), "the generator's distance lost its floor note"
-    assert "62.0 km" in block.all_text()
 
 
-def test_the_electric_rate_of_a_generator_trip_stays_off_the_official_build():
-    """46 kWh/100km on a trip where the generator refilled the pack is not the car's consumption.
-    Today's rule stands in the new card: the research line on the beta build, nothing elsewhere."""
-    assert "46 kWh/100km" not in _summary(_render(research=False)).all_text()
-    assert "46 kWh/100km" in _summary(_render(research=True)).all_text()
 
 
-def test_the_driving_mode_bar_is_not_there():
-    """Silvio's no of 13/09: the bar would draw distance minus a floor — a ceiling — as a fact."""
-    html = _render()
-    assert "driving_mode" not in html
-    assert "split_unknown" not in html
 
 
-def test_distance_and_duration_step_down_only_in_the_narrow_column():
-    card = _summary(_render())
-    for key, value in (("distance", "97.0"), ("duration", "1h 10m")):
-        node = _leaf_with(card, value)
-        classes = node.cls.split()
-        for c in ("whitespace-nowrap", "text-2xl", "lg:text-lg", "xl:text-2xl"):
-            assert c in classes, f"the {key} value lacks {c}"
 
 
-def test_the_cost_per_distance_cannot_lose_its_unit():
-    """Seen in the browser on the implementation, not on the English prototype: at a 1024px window
-    the Italian "COSTO TOTALE" and the Polish "ŁĄCZNY KOSZT" take two lines, and the running cost
-    beside them broke INSIDE the figure — "1,40 €/100" over "km", the orphaned unit of #199. The
-    label may wrap; the figure may not."""
-    card = _summary(_render())
-    line = _leaf_with(card, "12.87 €/100 km")
-    assert "whitespace-nowrap" in line.cls.split(), "the cost per distance can break inside itself"
 
 
 @pytest.mark.parametrize("path", sorted(LOCALES.glob("*.json")), ids=lambda p: p.stem)

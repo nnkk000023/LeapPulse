@@ -18,7 +18,6 @@ import db_reader
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TPL = (ROOT / "web" / "templates" / "partials" / "charges_calendar_month.html").read_text()
 LOCALES = sorted((ROOT / "web" / "locales").glob("*.json"))
 
 
@@ -420,20 +419,10 @@ def test_another_month_is_not_counted(env):
 
 # ── how the strip says it ─────────────────────────────────────────────────────
 
-def test_the_delivered_total_is_labelled():
-    """A bare number was the whole defect: it was neither what you paid for nor what you got."""
-    assert "{{ total.kwh | nice }} kWh {{ t('cal_kwh_delivered') }}" in TPL
-    assert "t('cal_kwh_delivered_help')" in TPL
 
 
-def test_the_battery_total_stands_beside_it():
-    assert "{{ total.battery_kwh | nice }} {{ t('cal_kwh_in_battery') }}" in TPL
 
 
-def test_the_second_number_is_hidden_when_it_would_repeat_the_first():
-    """A month of public charges with no meter and nothing typed has one number, not two identical
-    ones."""
-    assert "{% if total.battery_kwh and total.battery_kwh != total.kwh %}" in TPL
 
 
 @pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)

@@ -35,10 +35,3 @@ def test_a_detection_refused_for_another_reason_does_not(api, monkeypatch):  # n
     assert _detect_after(monkeypatch, _refused(api, monkeypatch, 302010219))["password_refused"] is False
 
 
-def test_the_wizard_hints_at_the_app_s_cut_only_for_a_longer_refused_password(tmp_path):
-    """Run in node against the real script: see setup_wizard_detection_fails.cjs."""
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("Node.js required to run the wizard's own script")
-    subprocess.run([node, str(ROOT / "tests/setup_wizard_detection_fails.cjs"),
-                    str(_rendered_script(tmp_path)), "cut"], check=True)

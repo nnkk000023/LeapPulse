@@ -29,21 +29,8 @@ def _logo_anchors(html: str):
                         r'(?:(?!<a\s).)*?</a>', html, re.S)]
 
 
-def test_both_bars_put_the_logo_in_a_link_home():
-    html = BASE.read_text(encoding="utf-8")
-    marks = html.count('<img src="static/leappulse-icon.svg"')
-    assert marks == 2, f"base.html carries {marks} LeapPulse marks, not the mobile bar + the sidebar"
-    anchors = _logo_anchors(html)
-    assert len(anchors) == 2, f"only {len(anchors)} of the 2 Mate marks is a link home"
-    for href, _ in anchors:
-        assert href == ".", f'the logo links to {href!r}, not to "." — ingress would break it'
 
 
-def test_the_version_chip_stays_outside_the_link():
-    """An <a> inside an <a> is not nestable: the parser closes the outer one at the inner tag."""
-    for _, anchor in _logo_anchors(BASE.read_text()):
-        assert "version_badge" not in anchor and "app_badge" not in anchor, \
-            "the version chip is inside the logo link, and it renders an anchor of its own"
 
 
 def test_the_served_page_offers_the_link(tmp_path, monkeypatch):

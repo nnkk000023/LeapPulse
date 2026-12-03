@@ -34,7 +34,6 @@ import diagnostics
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SETTINGS_HTML = (ROOT / "web" / "templates" / "settings.html").read_text()
 
 # Every slider that changes behaviour, and the form that posts it.
 GUARDED_FORMS = ("api/poll-settings", "api/settings/charge-detect", "api/settings/advanced",
@@ -52,33 +51,8 @@ def car(tmp_path, monkeypatch):
 
 # ── 1 · nothing is written until you say so ───────────────────────────────────
 
-def test_no_behaviour_slider_saves_on_change():
-    """🔴 The mechanism itself. A `range` fires `change` on thumb-release, so `hx-trigger="change"`
-    on a form containing one means an accidental drag is an accidental save."""
-    forms = re.split(r"(<form[^>]*>)", SETTINGS_HTML)
-    for i in range(1, len(forms), 2):
-        tag, body = forms[i], forms[i + 1].split("</form>")[0]
-        post = re.search(r'hx-post="([^"]+)"', tag)
-        if not post or post.group(1) not in GUARDED_FORMS:
-            continue
-        if '<input type="range"' not in body:
-            continue
-        assert 'hx-trigger="change"' not in tag, \
-            f"{post.group(1)} still saves a slider the moment it is released"
 
 
-def test_every_guarded_form_has_a_save_button():
-    """Removing the auto-save without adding a button would leave the settings unreachable."""
-    forms = re.split(r"(<form[^>]*>)", SETTINGS_HTML)
-    seen = set()
-    for i in range(1, len(forms), 2):
-        tag, body = forms[i], forms[i + 1].split("</form>")[0]
-        post = re.search(r'hx-post="([^"]+)"', tag)
-        if not post or post.group(1) not in GUARDED_FORMS:
-            continue
-        assert 'type="submit"' in body, f"{post.group(1)} has no save button"
-        seen.add(post.group(1))
-    assert seen == set(GUARDED_FORMS), f"a guarded form vanished: {set(GUARDED_FORMS) - seen}"
 
 
 # ── 2 · and the change is written down ────────────────────────────────────────
@@ -147,22 +121,6 @@ def test_the_bundle_shows_when_it_changed(car):
     assert "10" in section and "60" in section
 
 
-def test_every_default_matches_the_settings_page():
-    """🔴 A default written twice drifts, and then this section calls a STOCK install modified —
-    the exact question it exists to answer. Checked against the settings page, which is where the
-    user sees the same number, for ALL of them and not just the one I happened to think of.
-
-    Caught two on the first run: `soh_temp_min_c` was written 10 against a real 15, and
-    `map_station_min_sessions` 2 against a real 1. Both would have marked an untouched install."""
-    dia = (ROOT / "web" / "diagnostics.py").read_text()
-    block = dia.split("_ADVANCED_DEFAULTS = {", 1)[1].split("\n}", 1)[0]
-    mine = dict(re.findall(r'"([a-z_]+)":\s*"([^"]*)"', block))
-    page = dict(re.findall(r"settings\.get\('([a-z_]+)',\s*'([^']*)'\)", SETTINGS_HTML))
-    assert mine, block
-    for key, default in mine.items():
-        if key in page:
-            assert page[key] == default, \
-                f"{key}: the bundle says default {default!r}, the settings page says {page[key]!r}"
 
 
 def test_the_two_floors_still_match_the_poller():

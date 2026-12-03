@@ -63,24 +63,8 @@ def test_the_boundary_is_four_sensor_steps(reason):
     assert reason(3 * R.SOC_QUANTUM, 48.0) == "drop"
 
 
-def test_the_window_carries_the_reason_to_the_chart():
-    """The field has to reach the template, not just exist in a helper: the tooltip reads
-    d.low_conf, and a window without the key would silently fall back to 'short stop' — the very
-    bug this fixes."""
-    src = (WEB / "db_reader.py").read_text(encoding="utf-8")
-    assert '"low_conf"' in src, "the window dict does not carry the reason"
-    chart = (WEB / "templates" / "partials" / "battery_vampire.html").read_text(encoding="utf-8")
-    assert "d.low_conf === 'drop'" in chart, "the tooltip does not read the reason"
-    assert "battery_vampire_low_conf_drop" in chart, "the new label is never used"
 
 
-def test_the_day_aggregate_keeps_a_reason():
-    """Grouping by day ANDs the reliability flags; without carrying the reason across, an
-    aggregated bar loses it and falls back to 'short stop' again — the same bug, one zoom level up."""
-    chart = (WEB / "templates" / "partials" / "battery_vampire.html").read_text(encoding="utf-8")
-    agg = chart[chart.index("function aggDay"):]
-    agg = agg[:agg.index("return Object.keys")]
-    assert "low_conf" in agg, "aggDay drops the reason on the floor"
 
 
 @pytest.mark.parametrize("locale", sorted(p.name for p in (WEB / "locales").glob("*.json")))

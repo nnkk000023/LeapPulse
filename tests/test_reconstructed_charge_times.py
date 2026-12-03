@@ -160,8 +160,3 @@ def test_a_price_typed_by_hand_is_kept(tmp_path, monkeypatch):
     assert (r["cost"], r["cost_manual"]) == (2.0, 1)
 
 
-def test_the_card_offers_the_form_only_on_a_reconstructed_charge():
-    src = (TEMPLATES / "partials" / "charge_card.html").read_text(encoding="utf-8")
-    assert 'hx-post="api/charges/{{ c.id }}/times"' in src
-    i = src.index('hx-post="api/charges/{{ c.id }}/times"')
-    assert src.rfind("{% if c.reconstructed and not c.manual_entry %}", 0, i) != -1

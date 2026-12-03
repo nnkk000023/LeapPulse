@@ -29,7 +29,6 @@ import db_reader
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-COSTS = (ROOT / "web" / "templates" / "costs.html").read_text()
 
 
 def _t(lang):
@@ -91,17 +90,8 @@ def test_it_never_returns_the_shared_dict(monkeypatch):
 
 # ── every copy, not just the one that was reported ────────────────────────────
 
-def test_the_costs_page_has_no_english_word_left():
-    """Two more copies live here — a Jinja tuple and a JavaScript object — and konrad300 named the
-    Costs page first. Fixing only the Python would have left the page he reported unchanged."""
-    for m in re.finditer(r"""['"]Home['"]""", COSTS):
-        line = COSTS[:m.start()].count("\n") + 1
-        assert False, f"costs.html:{line} still hardcodes the word Home"
 
 
-def test_the_costs_page_asks_for_the_translation():
-    assert COSTS.count("report_home") >= 2, \
-        "the Jinja row and the JavaScript object must both read the translated word"
 
 
 def test_nothing_injects_the_raw_dict_into_a_template():

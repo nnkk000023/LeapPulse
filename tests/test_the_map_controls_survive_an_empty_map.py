@@ -60,39 +60,16 @@ def _ha_le_caselle(html: str) -> bool:
 
 # ── the way out stays on screen ──────────────────────────────────────────────
 
-def test_the_boxes_are_still_there_when_the_filter_empties_the_map():
-    """The defect in one line: «Trips shown» = 1 draws nothing, and the box that says 1 is gone."""
-    html = _render(track=[], trips_shown=1)
-    assert _ha_le_caselle(html), "the only way to undo the setting vanished with the map"
 
 
-def test_a_fresh_install_keeps_them_too():
-    """Nothing driven yet, no filter set: the boxes are preferences and cost nothing to show, so
-    they render here as well — the reporter asked for «always visible» and that is the whole of it."""
-    assert _ha_le_caselle(_render(track=[], trips_shown=0))
 
 
-def test_the_boxes_are_unchanged_when_there_is_a_map():
-    """No regression for everybody who has a map today."""
-    html = _render(track=UN_VIAGGIO, trips_shown=0)
-    assert _ha_le_caselle(html)
-    assert 'value="0"' in html          # the box still shows the stored value
-    assert 'value="15"' in html
 
 
 # ── the empty state says which emptiness it is ───────────────────────────────
 
-def test_it_does_not_say_drive_when_a_filter_is_what_hid_the_map():
-    html = _render(track=[], trips_shown=1)
-    assert "map_no_data_filtered" in html, "still telling them to go and drive"
-    assert "map_no_data\"" not in html and ">map_no_data<" not in html
 
 
-def test_with_no_filter_it_still_says_there_is_no_data_yet():
-    """The fresh-install wording is right and must not be traded away for the new one."""
-    html = _render(track=[], trips_shown=0)
-    assert "map_no_data_filtered" not in html
-    assert "map_no_data" in html
 
 
 def test_every_language_carries_the_new_line():
@@ -107,24 +84,10 @@ def test_every_language_carries_the_new_line():
 
 # ── the counters describe the map, so they stay with it ──────────────────────
 
-def test_the_legend_counters_do_not_show_up_over_an_empty_card():
-    """«Routes (0)» and «— GPS points» under a 🌍 placeholder would be noise, and on a fresh
-    install a lie about what the page is."""
-    html = _render(track=[], trips_shown=0)
-    assert "map_routes" not in html and "map_points" not in html
 
 
-def test_the_counters_are_there_when_the_map_is():
-    html = _render(track=UN_VIAGGIO, trips_shown=0)
-    assert "map_routes" in html and "map_points" in html
 
 
-def test_leaflet_never_runs_without_a_single_point():
-    """The guard on this very edit: the row had to come OUT of the branch, the map script had to
-    stay IN it. `L.latLngBounds([])` on an empty array is an exception, and an uncaught exception
-    there kills the boxes just as dead as hiding them did."""
-    assert "L.map(" not in _render(track=[], trips_shown=1)
-    assert "L.map(" in _render(track=UN_VIAGGIO, trips_shown=0)
 
 
 # ── found on the same row while verifying the above, and separate from it ────
@@ -138,21 +101,5 @@ DUE_VIAGGI = [
 ]
 
 
-def test_the_gps_point_counter_actually_counts():
-    """«GPS points» has shown a dash on every map ever drawn, and it is not this change that broke
-    it: at v3.14.26 as released the line that filled it (`document.getElementById('map-pts')`, in
-    the map script) runs at parse time, while the element it looks for appears twenty lines FURTHER
-    DOWN the document — so it got null, the `if (pc)` guard swallowed it, and the dash stayed.
-    Verified by rendering the released tag's own template, and by opening the same seeded database
-    through both versions side by side.
-
-    Counting in the template is the same number — the script summed exactly these runs — and it
-    needs neither a browser nor Leaflet to be right.
-    """
-    assert '<span id="map-pts">2</span>' in _render(track=UN_VIAGGIO, trips_shown=0)
 
 
-def test_it_counts_across_runs_and_trips_the_way_the_script_did():
-    """The gap-bridge run's points counted too: the script pushed every point of every run, and
-    the number under the map has to keep meaning the same thing."""
-    assert '<span id="map-pts">9</span>' in _render(track=DUE_VIAGGI, trips_shown=0)

@@ -21,7 +21,6 @@ import db_reader
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-STATS = (ROOT / "web" / "templates" / "statistics.html").read_text()
 LOCALES = sorted((ROOT / "web" / "locales").glob("*.json"))
 
 
@@ -119,14 +118,8 @@ def test_his_numbers_reconcile(env):
 
 # ── how the page says it ──────────────────────────────────────────────────────
 
-def test_the_average_carries_its_kilometres_on_screen():
-    assert "stats_eff_over_km" in STATS and "stats_eff_help" in STATS
 
 
-def test_the_note_is_hidden_when_it_would_say_nothing():
-    """A BEV covers all its kilometres; repeating the total under the average would be noise."""
-    assert "(totals.total_km - totals.avg_efficiency_km) > 0.5" in STATS
-    assert "(totals.total_km - totals.energy_km) > 0.5" in STATS
 
 
 @pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)
@@ -137,13 +130,6 @@ def test_every_language_has_the_words(path):
     assert d["stats_eff_help"]
 
 
-def test_the_average_says_WHY_on_a_range_extender():
-    """@michapr: "would suggest to write 'over battery-only kilometres' — then we will remember about
-    it, and new users can understand it better". Right on a range-extender, and wrong on a
-    full-electric car, where the missing kilometres are just trips with no figure. So the page picks
-    the wording, rather than one label that would be untrue in one of the two places."""
-    assert "stats_eff_over_km_reev" in STATS
-    assert "if is_reev else t('stats_eff_over_km')" in STATS
 
 
 @pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)

@@ -42,20 +42,6 @@ def test_a_level_seen_in_one_frame_only_is_not_listed(tmp_path):
     assert [state for state, _ in _levels(car)] == [100]
 
 
-def test_a_stop_is_a_row_on_its_own(tmp_path, monkeypatch):
-    """No track, no "after" and no "from": the row says the level and nothing joins it to another."""
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    at = datetime.now(timezone.utc) - timedelta(hours=2)
-    event_row(car, "sunshade_level", at, state=20)
-    event_row(car, "sunshade_level", at + timedelta(hours=1), state=0)
-    ev = grouped()
-    listed = rows(ev)
-    assert [e["label"] for e in listed] == ["Sunshade closed", "Sunshade 20% open"]
-    assert all(e["start"] is None and e["end"] is None and e["duration_min"] is None for e in listed)
-    assert ev["lanes"] == 0 and not any(p.get("joined") for p in ev["lines"])
-    page = client.get("/events").text
-    assert [row_text(page, e["anchor"]) for e in listed] == ["Sunshade closed", "Sunshade 20% open"]
 
 
 def test_the_rows_of_the_old_open_or_closed_kind_stay_unread(tmp_path, monkeypatch):

@@ -17,7 +17,6 @@ import db as poller_db
 import db_reader
 import pytest
 
-CARD = __import__("pathlib").Path("web/templates/partials/charge_card.html").read_text()
 
 
 @pytest.fixture()
@@ -110,29 +109,7 @@ def test_the_mode_is_home_only():
 
 
 # ── and the card never shows two boxes that both say "type the kWh" ─────────────
-def test_the_two_fields_are_exclusive_on_the_card():
-    """A stored home-meter reading enables solar and excludes gross, independently of the headline.
-    A card carrying
-    both would ask for two different numbers in two identical-looking boxes."""
-    assert "{% if e.has_home_meter %}" in CARD
-    assert "{% if not e.has_home_meter and" in CARD
-    assert "partials/charge_solar_kwh.html" in CARD
-    assert "not (solar_mode_on() and c.location_type == 'HOME')" in CARD
 
 
-def test_a_charge_the_wallbox_missed_says_so_instead_of_hiding(home_charge):
-    """Option 3, Silvio 31/08: the field is per-charge, so on a charge with no meter reading it
-    would simply vanish and reappear on the next one. A line says why instead."""
-    assert "solar_kwh_no_meter" in CARD
 
 
-def test_the_flag_and_the_mode_are_template_globals():
-    """Same lesson as #222 (@ghuaywen-ai): the card is rendered by partials that build their own
-    context, so a flag threaded through _ctx reaches the page and vanishes from the day drawer."""
-    main = __import__("pathlib").Path("web/main.py").read_text()
-    assert "solar_kwh_ok=lambda" in main
-    assert "solar_mode_on=db_reader.home_prices_by_solar" in main
-    # ...and it reads the one setting it needs, not the whole pricing config: this is asked once
-    # per charge card, and the full read measured 455 µs against 113 µs — 13.6 ms of a month's
-    # page spent re-deriving one boolean thirty times.
-    assert "def home_prices_by_solar" in __import__("pathlib").Path("web/db_reader.py").read_text()

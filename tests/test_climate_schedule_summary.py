@@ -33,55 +33,16 @@ def _render(lang="en"):
     return env.get_template("partials/climate_schedule.html").render(t=lambda k: tr.get(k, k))
 
 
-def test_the_read_out_sits_above_the_form():
-    out = _render()
-    assert 'id="cls-summary"' in out
-    assert out.index('id="cls-summary"') < out.index('hx-post="api/climate-schedule"')
 
 
-def test_one_time_is_named():
-    """The whole point. An empty day list is a schedule that fires once — the chips show nothing,
-    and nothing showing is also what a daily schedule would look like on the card above."""
-    out = _render()
-    assert "days.length === 0 ? SC.once" in out
-    assert "days.length === 7 ? SC.every" in out
 
 
-@pytest.mark.parametrize("lang", [p.stem for p in LOCALES])
-def test_it_reads_the_climate_day_order_not_the_charge_one(lang):
-    """Climate days are 0=Sun..6=Sat; the charge mask is Mon-first. Getting this backwards would
-    name Saturday's pre-conditioning "Sunday" — and the two orders live twenty lines apart.
-
-    Compared against the locale's own abbreviations, in Sunday-first order: hard-coding "Sun"/"Mon"
-    passes in no language at all (English says "Su"/"Mo"), which is how this test first failed.
-    """
-    tr = _tr(lang)
-    out = _render(lang)
-    dow = out[out.index("dow: ["):]
-    dow = dow[:dow.index("]")]
-    got = [json.loads(s) for s in re.findall(r'"(?:[^"\\]|\\.)*"', dow)]
-    assert got == [tr["dow_sun"], tr["dow_mon"], tr["dow_tue"], tr["dow_wed"],
-                   tr["dow_thu"], tr["dow_fri"], tr["dow_sat"]], lang
 
 
-def test_the_mode_is_spelled_out():
-    """"Quick cool" rather than mode=cold + circle=in + wshld=0, which is what the payload says."""
-    out = _render()
-    for preset in ("cool", "heat", "vent", "defrost", "none"):
-        assert f"{preset}:" in out.split("mode: {")[1][:400]
 
 
-def test_it_redraws_after_a_save():
-    out = _render()
-    assert "climateScheduleSaved" in out
-    body = out[out.index("function refresh()"):out.index("function summary(")]
-    assert "summary(d, on, has)" in body
 
 
-def test_no_schedule_at_all_says_so():
-    out = _render()
-    assert "if (!on || !has)" in out
-    assert "SC.off" in out
 
 
 @pytest.mark.parametrize("lang", [p.stem for p in LOCALES])

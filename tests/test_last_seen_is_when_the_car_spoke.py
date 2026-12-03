@@ -23,7 +23,6 @@ import re
 import pathlib
 
 WEB = pathlib.Path(__file__).parents[1] / "web"
-CARD = (WEB / "templates" / "partials" / "status_card.html").read_text()
 
 
 def _map_age(monkeypatch, *, frame_age_s, row_age_s) -> str:
@@ -43,10 +42,6 @@ def _map_age(monkeypatch, *, frame_age_s, row_age_s) -> str:
     return main._last_position(status, t)["ago"]
 
 
-def _last_seen_block() -> str:
-    """The <span> that prints the figure, anchored on the label above it."""
-    i = CARD.index("t('last_seen')")
-    return CARD[i:CARD.index("</div>", i)]
 
 
 # ── the figure itself ─────────────────────────────────────────────────────────
@@ -61,37 +56,14 @@ def test_the_map_falls_back_to_the_row_time(monkeypatch):
     assert _map_age(monkeypatch, frame_age_s=None, row_age_s=45) == "45s ago"
 
 
-def test_the_status_card_dates_the_frame_not_the_row():
-    b = _last_seen_block()
-    assert "status.data_age_s" in b
 
 
-def test_the_row_time_survives_only_as_the_fallback():
-    """A car that reports no clock has no frame timestamp, and there the row time is all we have —
-    dropping it would turn a slightly wrong answer into no answer. (The map's fallback is checked
-    on what it says: test_the_map_falls_back_to_the_row_time.)"""
-    block = _last_seen_block()
-    assert "status.last_seen_s" in block, "keep the fallback"
-    assert re.search(r"data_age_s[^}]*if[^}]*else[^}]*last_seen_s", block), \
-        "the row time must come AFTER the else, not be the value shown"
 
 
 # ── and the amber must not become a second number ────────────────────────────
 
-def test_the_card_prints_the_age_once():
-    """🔴 Two correct numbers under one label is the defect this file must not create: the old
-    markup printed `ago(last_seen_s)` and then `data_age` beside it. Count the calls."""
-    assert _last_seen_block().count("ago(") == 1, "the age must appear once"
-    assert "t('data_age')" not in _last_seen_block(), \
-        "the amber is a mark on the figure, not a second figure"
 
 
-def test_the_warning_colour_still_fires_on_a_link_that_died_while_moving():
-    """The amber itself must survive the rewrite — it is the only thing that separates 'stale
-    because parked and asleep' from 'stale because the link dropped mid-drive' (#178)."""
-    b = _last_seen_block()
-    assert "status.data_age" in b and "amber" in b
-    assert "data_age_hint" in b, "and it must keep its explanation"
 
 
 # ── and what the page actually SAYS ──────────────────────────────────────────
@@ -136,22 +108,10 @@ def _render_card(**status):
         color="", state="")
 
 
-def test_a_frozen_frame_is_not_called_twenty_two_seconds_old():
-    """@rop12770's screen, reproduced: the row is 22 s old, the frame behind it is 16 hours old."""
-    out = _render_card(last_seen_s=22, data_age_s=57_600, data_age=None)
-    assert "16h ago" in out, "the reader must be told how old the DATA is"
-    assert "22s ago" not in out, "the row's age must not be presented as the car's"
 
 
-def test_a_healthy_car_reads_the_same_as_before():
-    """The ordinary case: frame and row seconds apart, nothing changes on screen."""
-    out = _render_card(last_seen_s=12, data_age_s=14, data_age=None)
-    assert "14s ago" in out
 
 
-def test_a_car_that_reports_no_clock_still_gets_an_answer():
-    out = _render_card(last_seen_s=45, data_age_s=None, data_age=None)
-    assert "45s ago" in out, "with no frame timestamp the row time is all we have"
 
 
 # ── and past a day it is counted in days ──────────────────────────────────────

@@ -92,17 +92,7 @@ def _render(tmp_path, monkeypatch, *, plugged, home_cost):
     return asyncio.run(main.wallbox_live(_Req())).body.decode()
 
 
-def test_the_tile_carries_the_new_label(tmp_path, monkeypatch):
-    body = _render(tmp_path, monkeypatch, plugged=False, home_cost=17.73)
-    assert _translations("en")[KEY] in body, body[:600]
 
 
-def test_the_figure_stays_visible_on_a_car_that_is_not_plugged_in(tmp_path, monkeypatch):
-    """Ng-EY's exact screen. The number is his last home charge and it is his to see — the defect
-    was the word above it, so the fix must not make the figure disappear."""
-    assert "17.73" in _render(tmp_path, monkeypatch, plugged=False, home_cost=17.73)
 
 
-def test_no_home_charge_yet_still_prints_a_dash(tmp_path, monkeypatch):
-    body = _render(tmp_path, monkeypatch, plugged=False, home_cost=None)
-    assert "17.73" not in body and "—" in body

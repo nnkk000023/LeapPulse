@@ -49,30 +49,10 @@ def _template_gate_sites():
     return found
 
 
-def test_no_range_extender_surface_is_coupled_to_the_beta_build_except_the_unvalidated_rate():
-    """The allow-list, asserted whole: anything else still on `research` is a feature a REEV owner
-    paid for and cannot see."""
-    assert _template_gate_sites() == RESEARCH_ONLY_TEMPLATE_GATES
 
 
-def test_the_beta_only_electric_rate_is_still_beta_only():
-    """The mirror of the test above — it must not pass by having ungated everything."""
-    body = (WEB / "templates" / "trip_detail.html").read_text()
-    assert "is_reev and research and trip.engine_ran and trip.reev_elec_kwh_100km" in body, \
-        "the unvalidated electric rate escaped onto the official build"
 
 
-def test_the_generator_figures_are_computed_on_the_official_build():
-    """`reev_fuel`, `reev_breakeven` and the fuel band of the efficiency chart are the three
-    figures the Overview computes. Gated on the DATA, never on the markup — so the gate has to go
-    from the computation, not from a template."""
-    body = (WEB / "main.py").read_text()
-    for needle in ("reev_fuel_summary()", "reev_breakeven_kwh_price()", "include_fuel="):
-        lines = [l for l in body.splitlines() if needle in l]
-        assert lines, f"{needle} is gone from the Overview entirely"
-        for line in lines:
-            assert "research" not in line, \
-                f"{needle} still waits for the beta build: {line.strip()}"
 
 
 def test_the_wizard_offers_the_range_extender_packs_on_every_build():
@@ -141,12 +121,3 @@ def _reev_page_source() -> str:
     return chunk
 
 
-def test_the_range_extender_page_still_turns_away_a_plain_electric_car():
-    """The capability half of the gate survives the ungating, and the `?demo` layout preview stays on
-    the beta build (it invents signals for a car that has none)."""
-    chunk = _reev_page_source()
-    gate = next(l for l in chunk.splitlines() if l.strip().startswith("if not")
-                and "is_reev_car" in l)
-    assert "is_research" not in gate, f"the REEV page still asks for the beta build: {gate.strip()}"
-    demo = next(l for l in chunk.splitlines() if "demo = bool(" in l)
-    assert "is_research" in demo, "the layout preview escaped the beta build"

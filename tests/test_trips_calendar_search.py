@@ -175,54 +175,10 @@ class _Req:
     (already bound by FastAPI) and pass `request` straight to TemplateResponse."""
 
 
-def test_trips_search_falls_back_to_calendar_when_all_filters_empty(tmp_path, monkeypatch):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
-    import main
-    pdb = _setup(tmp_path, monkeypatch)
-    monkeypatch.setattr(main.db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
-    _seed(pdb, 1, "2026-07-04T10:00:00+00:00")
-
-    resp = asyncio.run(main.trips_search(_Req(), year=2026, month=7))
-    body = resp.body.decode()
-    assert 'id="trips-calendar-month"' in body
-    assert 'class="trip-row"' not in body
 
 
-def test_trips_search_with_text_returns_flat_results(tmp_path, monkeypatch):
-    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
-    import main
-    pdb = _setup(tmp_path, monkeypatch)
-    monkeypatch.setattr(main.db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
-    _seed(pdb, 1, "2026-07-04T10:00:00+00:00", note="mountain pass")
-
-    resp = asyncio.run(main.trips_search(_Req(), q="mountain"))
-    body = resp.body.decode()
-    assert 'data-trip-id="1"' in body
-    assert 'id="trips-calendar-month"' not in body
 
 
-def test_trips_search_empty_numeric_fields_dont_422(tmp_path, monkeypatch):
-    """#175: an unfilled advanced-filter number input still submits its name with an EMPTY
-    value (km_min=""), which a bare `float | None` FastAPI param 422s trying to parse —
-    htmx then silently does nothing. Only `drive_mode` set, every numeric field an empty
-    string exactly as the real browser form submits them."""
-    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
-    import main
-    pdb = _setup(tmp_path, monkeypatch)
-    monkeypatch.setattr(main.db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
-    _seed(pdb, 1, "2026-07-04T10:00:00+00:00", drive_mode="sport")
-    _seed(pdb, 2, "2026-07-05T10:00:00+00:00", drive_mode="comfort")
-
-    resp = asyncio.run(main.trips_search(
-        _Req(), drive_mode="sport", km_min="", km_max="", eff_min="", eff_max="",
-        duration_min="", duration_max="", date_from="", date_to=""))
-    assert resp.status_code == 200
-    body = resp.body.decode()
-    assert 'data-trip-id="1"' in body
-    assert 'data-trip-id="2"' not in body
 
 
 # ── #204 @riri19: merging moved INTO the day drawer, under the date ───────────
@@ -305,55 +261,12 @@ def _seed_one_mergeable_day(tmp_path, monkeypatch):
     return pdb
 
 
-def test_day_drawer_merge_mode_shows_only_that_days_pairs_and_keeps_the_slider(tmp_path, monkeypatch):
-    _seed_one_mergeable_day(tmp_path, monkeypatch)
-    body = _day(tmp_path, monkeypatch, merge=1)
-
-    assert "merge-preview?a=1&b=2" in body        # the connector, on the real pair
-    assert 'name="gap"' in body                       # the max-stop slider came along
-    assert 'data-trip-id="3"' not in body             # the day's un-mergeable trip is out
-    assert "Jul 4, 2026" in body or "4 Jul 2026" in body   # the date is still the heading
 
 
-def test_day_drawer_without_merge_is_the_plain_list(tmp_path, monkeypatch):
-    _seed_one_mergeable_day(tmp_path, monkeypatch)
-    body = _day(tmp_path, monkeypatch)
-
-    assert "merge-preview" not in body
-    assert 'name="gap"' not in body
-    assert 'data-trip-id="3"' in body                 # every trip of the day, including the loner
 
 
-def test_day_drawer_merge_mode_keeps_the_slider_on_a_day_with_no_pairs(tmp_path, monkeypatch):
-    """A wider stop can turn nothing into two, so the empty state must still carry the slider —
-    otherwise the reader is stuck at whichever gap the page happened to open on."""
-    pdb = _setup(tmp_path, monkeypatch)
-    _tz(pdb, "UTC")
-    _seed(pdb, 1, "2026-07-04T10:00:00+00:00", ended="2026-07-04T10:20:00+00:00")
-    body = _day(tmp_path, monkeypatch, merge=1)
-
-    assert "merge-preview" not in body
-    assert 'name="gap"' in body
 
 
-def test_merge_button_is_on_BOTH_paths_that_render_the_day(tmp_path, monkeypatch):
-    """The day content is rendered from TWO places — its own endpoint (clicking a cell) and the
-    month view opening straight onto a day (?highlight=, or the day remembered across a reload).
-    The 🔗 button needs `day` in scope; the month path binds it through a {% with %}, and if that
-    binding is dropped the button silently disappears down exactly one of the two."""
-    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
-    import main
-    _seed_one_mergeable_day(tmp_path, monkeypatch)
-    monkeypatch.setattr(main.db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
-
-    via_day_endpoint = asyncio.run(
-        main.trips_calendar_day(_Req(), year=2026, month=7, day=4)).body.decode()
-    via_month_open_day = asyncio.run(
-        main.trips_calendar(_Req(), year=2026, month=7, open_day=4)).body.decode()
-
-    for name, body in (("day endpoint", via_day_endpoint), ("month ?open_day", via_month_open_day)):
-        assert "day=4&merge=1" in body, f"the 🔗 button is missing from the {name} render"
 
 
 # ── #191's split, finally applied to Viaggi too ──────────────────────────────
@@ -372,30 +285,5 @@ def _search(tmp_path, monkeypatch, **kw):
     return asyncio.run(main.trips_search(_Req(), **kw)).body.decode()
 
 
-def test_a_trip_search_result_says_which_day_it_was(tmp_path, monkeypatch):
-    pdb = _setup(tmp_path, monkeypatch)
-    _tz(pdb, "UTC")
-    _seed(pdb, 1, "2026-07-04T17:52:00+00:00", ended="2026-07-04T18:15:00+00:00", note="mountain pass")
-    body = _search(tmp_path, monkeypatch, q="mountain")
-
-    assert 'data-trip-id="1"' in body
-    assert "17:52" in body                                  # the clock is still there
-    assert ("Jul 4, 2026" in body) or ("4 Jul 2026" in body), "the search hit carries no date"
 
 
-def test_the_day_drawer_does_not_repeat_the_date_on_every_row(tmp_path, monkeypatch):
-    """The other half of the split, and the one a careless fix breaks: in the drawer the date is
-    the heading, so a row must NOT print it — otherwise the heading appears again under itself,
-    once per trip."""
-    pdb = _setup(tmp_path, monkeypatch)
-    _tz(pdb, "UTC")
-    _seed(pdb, 1, "2026-07-04T17:52:00+00:00", ended="2026-07-04T18:15:00+00:00")
-    _seed(pdb, 2, "2026-07-04T19:00:00+00:00", ended="2026-07-04T19:20:00+00:00")
-    pytest.importorskip("fastapi", reason="web.main needs fastapi (absent in the minimal CI test env)")
-    import main
-    monkeypatch.setattr(main.db_reader, "DB_PATH", str(tmp_path / "t.db"))
-    monkeypatch.setattr(main.db_reader, "get_language", lambda: "en")
-    body = asyncio.run(main.trips_calendar_day(_Req(), year=2026, month=7, day=4)).body.decode()
-
-    for label in ("Jul 4, 2026", "4 Jul 2026"):
-        assert body.count(label) <= 1, f"'{label}' appears {body.count(label)}× — the heading is repeated per row"

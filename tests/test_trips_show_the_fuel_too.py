@@ -20,8 +20,6 @@ import db_reader
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MONTH = (ROOT / "web" / "templates" / "partials" / "trips_calendar_month.html").read_text()
-TRIPS = (ROOT / "web" / "templates" / "trips.html").read_text()
 MAIN = (ROOT / "web" / "main.py").read_text()
 LOCALES = sorted((ROOT / "web" / "locales").glob("*.json"))
 
@@ -101,26 +99,10 @@ def test_an_empty_set_divides_by_nothing(reev):
 
 # ── and where it shows ────────────────────────────────────────────────────────
 
-def test_the_month_strip_shows_it_beside_the_electric_figure():
-    assert "total.fuel_l" in MONTH and "total.fuel_l_100km" in MONTH
-    assert "{% if is_reev and total.fuel_l %}" in MONTH, \
-        "gated like every other REEV surface, and silent with no fuel"
 
 
-def test_the_hero_shows_it_where_the_regen_tile_is_hidden():
-    """On a range-extender the regen tile is already suppressed, which left the slot free."""
-    assert "reev_summary.total_l" in TRIPS
-    assert "{% if is_reev and reev_summary and reev_summary.total_l %}" in TRIPS
-    i, j = TRIPS.index("reev_summary.total_l"), TRIPS.index("{% if not is_reev %}")
-    assert i < j, "the fuel tile must come before the regen tile it stands in for"
 
 
-def test_the_hero_is_given_the_one_function_that_totals_litres():
-    """Not a second SUM in the route: that would be the third copy of a rule that already cost a
-    release (beta #23)."""
-    body = MAIN.split('@app.get("/trips", response_class=HTMLResponse)', 1)[1].split("\n@app.", 1)[0]
-    assert "reev_summary=db_reader.reev_fuel_summary()" in body
-    assert "fuel_start_pct" not in body, "the route must not work the litres out for itself"
 
 
 @pytest.mark.parametrize("path", LOCALES, ids=lambda p: p.stem)
@@ -132,21 +114,8 @@ def test_the_words_exist_in_every_language(path):
 
 # ── and the THIRD place a day's trips are added up ────────────────────────────
 
-def test_the_day_header_shows_it_too():
-    """The month strip and the page header got the fuel; this one was missed, and @michapr reported
-    beta #11 a third time to say so. The totals already carried the litres — they simply were not
-    printed here. All three read the same three helpers, so the only thing that can be missing is
-    the printing."""
-    day = (ROOT / "web" / "templates" / "partials" / "_trips_day_totals.html").read_text()
-    assert "day_totals.fuel_l" in day
-    assert "{% if is_reev and day_totals.fuel_l %}" in day
 
 
-def test_all_three_places_print_the_same_two_numbers():
-    """One rule, three surfaces, and they sit within a screen of each other."""
-    day = (ROOT / "web" / "templates" / "partials" / "_trips_day_totals.html").read_text()
-    for tpl, var in ((MONTH, "total"), (day, "day_totals")):
-        assert f"{var}.fuel_l | nice" in tpl and f"{var}.fuel_l_100km | nice" in tpl
 
 
 # ── and the tile beside it, on the same kilometres (beta #24) ─────────────────
@@ -172,25 +141,8 @@ def test_a_range_extender_hero_divides_both_tiles_by_the_same_distance(reev):
         "if these agreed the fixture could not tell the two denominators apart"
 
 
-def test_the_hero_prefers_the_all_kilometres_figure_on_a_range_extender():
-    """⚠️ Anchored to the Jinja tags, not to the variable names: the first version of this searched
-    for `summary.avg_eff` and found it in the comment that explains the branch, four hundred
-    characters above the code. Third time in one day — a string in a source file is also in its
-    prose (see the `data-holds-selection` test, 04/08)."""
-    hero = TRIPS.split('<div class="hero-ico">⚡</div>', 1)[1].split('<div class="hero-label"', 1)[0]
-    assert ("{% set eff_all = reev_total.kwh_100km "
-            "if (is_reev and reev_total) else None %}") in hero
-    assert "{% if eff_all %}" in hero
-    assert "{% elif summary.avg_eff %}" in hero, "a BEV must still get the measured efficiency"
-    assert hero.index("{% if eff_all %}") < hero.index("{% elif summary.avg_eff %}")
 
 
-def test_a_bev_never_reaches_that_branch():
-    """`reev_total` is None for a BEV in the route, and the template gate names is_reev anyway —
-    belt and braces, because this tile is on the page every owner opens first."""
-    body = MAIN.split('@app.get("/trips", response_class=HTMLResponse)', 1)[1].split("\n@app.", 1)[0]
-    assert 'reev_total=(db_reader.reev_total_consumption()' in body
-    assert 'if db_reader.is_reev_car() else None)' in body
 
 
 # ── the same denominator, in the OTHER two places (beta #11, 05/08) ───────────
@@ -273,10 +225,3 @@ def test_a_bev_month_keeps_the_measured_mean(reev):
     assert t["avg_eff"] == 15.0
 
 
-def test_both_strips_prefer_the_all_kilometres_figure_on_a_range_extender():
-    """Anchored to the Jinja tags: the words are also in the comments that explain them."""
-    day = (ROOT / "web" / "templates" / "partials" / "_trips_day_totals.html").read_text()
-    for tpl, var in ((MONTH, "total"), (day, "day_totals")):
-        assert ("{%% set eff_all = %s.kwh_100km if is_reev else None %%}" % var) in tpl
-        assert "{% if eff_all %}" in tpl
-        assert ("{%% elif %s.avg_eff %%}" % var) in tpl

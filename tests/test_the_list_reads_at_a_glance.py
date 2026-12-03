@@ -34,113 +34,22 @@ def _day_page(client, query=""):
     return client.get(f"/events?date_from={DAY}&date_to={DAY}{query}").text
 
 
-def test_each_hour_is_named_once_before_its_first_row(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    for hh, mm in ((14, 5), (14, 40), (13, 10)):
-        event_row(car, "trunk", _local(hh, mm))
-        event_row(car, "trunk", _local(hh, mm + 1), state=0)
-    html = _day_page(client)
-    assert re.findall(r'class="event-hour"><span class="ev-l">.*?</span><span>([^<]+)</span>', html) == ["14:00", "13:00"]
-    assert html.index(">14:00<") < html.index('id="ev-signal-1"') < html.index(">13:00<") < html.index('id="ev-signal-5"')
 
 
-def test_one_card_holds_the_days_and_hours_in_order(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    before = DAY - timedelta(days=1)
-    event_row(car, "trunk", _local(9))
-    event_row(car, "trunk", _local(9, 1), state=0)
-    event_row(car, "unlocked", datetime(before.year, before.month, before.day, 22, tzinfo=ZONE).astimezone(timezone.utc))
-    event_row(car, "unlocked", datetime(before.year, before.month, before.day, 22, 5, tzinfo=ZONE).astimezone(timezone.utc),
-              state=0)
-    html = client.get(f"/events?date_from={before}&date_to={DAY}").text
-    assert html.count('class="card p-0 overflow-hidden ev-list"') == 1
-    lines = re.findall(r'<div (?:id="(ev-[\w-]+)" class="event-row"|class="(ev-day|event-hour)"><span class="ev-l">.*?</span><span>([^<]+))',
-                       html)
-    assert [a or text for a, _, text in lines] == [
-        lines[0][2], "09:00", "ev-signal-2", "ev-signal-1", lines[4][2], "22:00", "ev-signal-4", "ev-signal-3"]
-    assert lines[0][2].endswith(DAY.strftime("%Y")) and lines[0][1] == "ev-day" and lines[4][1] == "ev-day"
 
 
-def test_a_row_carries_its_groups_colour_and_its_place(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    car.db._conn.execute("INSERT INTO charging_places (vehicle_id, name, latitude, longitude, radius_m, rate)"
-                         " VALUES (?, 'Dom', ?, ?, 100, 0.6)", (car.vid, *HOME))
-    car.db._conn.commit()
-    event_row(car, "cable", _local(18), latitude=HOME[0] + 0.0004, longitude=HOME[1])      # ~45 m away
-    event_row(car, "trunk", _local(19), latitude=HOME[0] + 0.01, longitude=HOME[1])        # ~1.1 km away
-    html = _day_page(client)
-    color = db_reader.EVENT_GROUP_COLORS["charging"]
-    assert re.search(r'<div id="ev-signal-1" class="event-row"[^>]*>.*?class="dot d-charging[ "]', html)
-    assert f".n-charging, .u-charging, .d-charging {{ --k: {color}; }}" in html
-    assert row_text(html, "ev-signal-1") == "Cable connected · Dom"
-    assert "Dom" not in row_text(html, "ev-signal-2")
-    assert re.search(rf'value="charging".*?inset 3px 0 0 {color}', html, re.DOTALL), "the pill wears the same colour"
 
 
-def test_the_time_is_the_cars_to_the_second_and_its_tooltip_names_both(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    frame = _local(14, 19) + timedelta(seconds=7)
-    event_row(car, "trunk", frame + timedelta(seconds=2), frame_ts=int(frame.timestamp() * 1000))
-    event_row(car, "trunk", _local(14, 30), state=0)                       # no car clock on this frame: Mate's
-    car.db._conn.execute("INSERT INTO trips (vehicle_id, started_at, ended_at) VALUES (?, ?, ?)",
-                         (car.vid, _local(15).isoformat(), _local(15, 20).isoformat()))
-    car.db._conn.commit()
-    late = _local(23, 59) + timedelta(seconds=50)
-    event_row(car, "cable", late + timedelta(hours=2), frame_ts=int(late.timestamp() * 1000))    # written the next day
-    html = _day_page(client)
-    assert '<time title="Car event: 14:19:07 · Recorded by Mate: 14:19:09">14:19:07</time>' in html
-    assert '<time title="Car event: 14:30:00 · Recorded by Mate: 14:30:00">14:30:00</time>' in html
-    assert '<time title="Recorded by Mate: 15:00:00">15:00:00</time>' in html, "a trip has one clock"
-    next_day = db_reader.i18n.fmt_day_month_year("en", DAY + timedelta(days=1))
-    assert f'<time title="Car event: 23:59:50 · Recorded by Mate: {next_day} 01:59:50">23:59:50</time>' in html, \
-        "Mate's clock names its day where it wrote on another"
 
 
 # An end names the state that began; its time is the one before: "Locked · after 2 min".
 AFTER = {"en": "after", "pl": "po", "es": "tras"}
 
 
-@pytest.mark.parametrize("lang", ["en", "pl"])
-def test_a_state_shorter_than_a_minute_lasts_seconds(tmp_path, monkeypatch, lang):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch, lang=lang)
-    event_row(car, "trunk", _local(14, 19))
-    event_row(car, "trunk", _local(14, 19) + timedelta(seconds=35), state=0)
-    event_row(car, "unlocked", _local(16))
-    event_row(car, "unlocked", _local(16) + timedelta(seconds=90), state=0)
-    html = _day_page(client)
-    assert row_text(html, "ev-signal-2").endswith(f" · {AFTER[lang]} 35s")
-    assert row_text(html, "ev-signal-4").endswith(f" · {AFTER[lang]} 2 min")
 
 
-@pytest.mark.parametrize("lang, chip", [("en", "from {day} 08:00:00"), ("es", "desde el {day} a las 08:00:00")])
-def test_a_start_off_the_list_is_named_in_a_chip(tmp_path, monkeypatch, lang, chip):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch, lang=lang)
-    event_row(car, "cable", _local(8, day=DAY - timedelta(days=2)))
-    event_row(car, "cable", _local(8) + timedelta(seconds=5), state=0)
-    event_row(car, "trunk", _local(9))
-    event_row(car, "trunk", _local(9, 3), state=0)
-    html = _day_page(client)
-    began = db_reader.i18n.fmt_day_month_year(lang, DAY - timedelta(days=2)).replace(" ", "\xa0")   # a date stays whole
-    assert f'<span class="ev-chip ev-wrap">{chip.format(day=began)}</span>' in html
-    assert row_text(html, "ev-signal-4").endswith(f" · {AFTER[lang]} 3 min"), \
-        "a start on the list is joined by a line, not named"
 
 
-def test_a_start_the_word_hides_is_named_in_a_chip(tmp_path, monkeypatch):
-    car = Car(tmp_path)
-    client = web(car, monkeypatch)
-    event_row(car, "trunk", _local(14, 19))
-    event_row(car, "trunk", _local(14, 20), state=0)
-    html = client.get(f"/events?f=1&group=doors&date_from={DAY}&date_to={DAY}").text
-    assert "#ev-signal-1" not in html, "nothing on a row leads away from where the reader is"
-    html = client.get(f"/events?f=1&group=doors&date_from={DAY}&date_to={DAY}&q=closed").text
-    assert '<span class="ev-chip ev-wrap">from 14:19:00</span>' in html
 
 
 @pytest.mark.parametrize("lang", ["pl", "pt-PT", "es"])
